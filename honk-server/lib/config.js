@@ -2,10 +2,17 @@ import { PLATFORM_SPECS } from './specs.js';
 import { env, hasAll, discoverAccounts } from './env.js';
 import * as brand from './brand.js';
 import * as accounts from './accounts.js';
+import { cloudinaryCreds } from '../media/upload.js';
 export const MEDIA_PROVIDERS = {
     cloudinary: ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'],
     imgbb: ['IMGBB_API_KEY'],
 };
+// Cloudinary is also satisfiable by the single CLOUDINARY_URL one-liner —
+// delegate to upload.ts's cloudinaryCreds() rather than re-deriving that
+// fallback here, so the two never drift out of sync.
+function mediaConfigured(name, account = '') {
+    return name === 'cloudinary' ? !!cloudinaryCreds(account) : hasAll(MEDIA_PROVIDERS[name], account);
+}
 // Reports which platforms and named accounts are configured, by env-var
 // presence only. Never returns or logs a credential value — onboarding aid,
 // not a secrets dump.
@@ -32,13 +39,26 @@ export function report() {
     }
     const media = {};
     for (const [name, keys] of Object.entries(MEDIA_PROVIDERS)) {
-        // Cloudinary is also satisfiable by the single CLOUDINARY_URL one-liner.
-        if (name === 'cloudinary' && !hasAll(keys) && env('CLOUDINARY_URL')) {
-            media[name] = { configured: true, missing: [] };
-        }
-        else {
-            media[name] = { configured: hasAll(keys), missing: keys.filter(k => !env(k)) };
-        }
+        const accountNames = new Set();
+        const discoverKeys = name === 'cloudinary' ? [...keys, 'CLOUDINARY_URL'] : keys;
+        for (const key of discoverKeys)
+            for (const acct of discoverAccounts(key))
+                accountNames.add(acct);
+        const defaultConfigured = mediaConfigured(name);
+        media[name] = {
+            default: {
+                configured: defaultConfigured,
+                missing: defaultConfigured ? [] : keys.filter(k => !env(k)),
+            },
+            accounts: [...accountNames].sort().map(acctName => {
+                const configured = mediaConfigured(name, acctName);
+                return {
+                    name: acctName,
+                    configured,
+                    missing: configured ? [] : keys.filter(k => !env(k, acctName)),
+                };
+            }),
+        };
     }
     return { platforms, media };
 }
@@ -129,7 +149,12 @@ export function formatReport(r) {
     }
     lines.push('', 'Media providers:');
     for (const [name, info] of Object.entries(r.media)) {
-        lines.push(`  ${info.configured ? '✓' : '·'} ${name}${info.configured ? '' : ` — missing ${info.missing.join(', ')}`}`);
+        const mark = info.default.configured ? '✓' : '·';
+        lines.push(`  ${mark} ${name}${info.default.configured ? '' : ` — missing ${info.default.missing.join(', ')}`}`);
+        for (const acct of info.accounts) {
+            const m = acct.configured ? '✓' : '·';
+            lines.push(`      ${m} account "${acct.name}"${acct.configured ? '' : ` — missing ${acct.missing.join(', ')}`}`);
+        }
     }
     lines.push('', `${ready}/${Object.keys(r.platforms).length} platforms ready to publish (default account).`);
     return lines.join('\n');
