@@ -59,6 +59,15 @@ fixes, major = breaking changes). The version lives once in
   (the tool-trigger index) gained 11 missing tool rows — every one of the 35
   tools now appears — plus the same stale-"UNVERIFIED" fix applied to its
   Observability section.
+- **`config_doctor` media providers ignored account-scoped credentials**
+  (INIT-019) — the platform section of `config_doctor` has always resolved
+  credentials per named account (`ACCOUNT__KEY` prefix); the media-provider
+  section (Cloudinary/imgbb) never did, so a media host configured only under
+  a named account was reported "missing" even though `media_upload` itself
+  already resolved it correctly. `config.ts`'s media check is now
+  account-aware, and reuses `media/upload.ts`'s own `CLOUDINARY_URL`
+  fallback logic instead of re-deriving it, so the two can't drift apart
+  again. 2 new regression tests (201 unit total).
 
 ## [1.0.0] — 2026-07-28
 

@@ -9,12 +9,52 @@ project's **first real git tag**), gates green, merged to `main` via PR #4
 (2026-07-28); Release object published 2026-07-29 (`gh release create v1.0.0` —
 the tag existed but no Release page had ever been created).
 
-**State:** **35 tools** · 16 skills · 5 templates · 2 runtime deps · **199 unit +
+**State:** **35 tools** · 16 skills · 5 templates · 2 runtime deps · **201 unit +
 51-check smoke + build:check + pack:smoke** green at every commit. npm registry
 publish is **descoped indefinitely** (user decision) — install is git-clone +
 `npm install -g .`, no `npx honk`.
 
-## This Session (2026-07-29/30) — v1.0.0 GitHub Release, INIT-016/017/018 (output performance, craft-technique skills, docs audit)
+## This Session (2026-08-05) — Desktop credential-sandbox clarification, INIT-019 (`config_doctor` account-scoped media fix)
+
+**1. Claude Desktop "can't reach honk.env" report — diagnosed as expected sandbox
+behavior, not a Honk bug.** User relayed a separate Claude Desktop session's
+reply: it couldn't read `%USERPROFILE%\.claude\honk.env` directly ("outside my
+connected folders") and asked the user to paste the file's contents instead.
+Verified live: ran `config_doctor` via `run.js` against the real file — loaded
+20 credentials, reported platform status correctly. **Root cause:** Claude
+Desktop's own filesystem sandbox restricts the *assistant's* direct file
+reads to "connected folders"; it does **not** restrict the separately-launched
+`honk-server` MCP process, which reads `honk.env` with normal OS permissions
+over stdio. Not a Honk defect. Flagged as a safety matter that the other
+session should never have asked for a raw credential-file paste —
+`config_doctor` exists specifically so that's never necessary. User confirmed
+no paste occurred, so no token rotation needed. Saved as a standing memory
+(`project_honk_credential_check_in_desktop`): always use `config_doctor` for
+credential checks from any agent surface, never ask for a raw file paste.
+
+**2. INIT-019 — `config_doctor` media providers ignored account-scoped
+credentials (a real bug, caught by user pushback).** A different agent
+session's `config_doctor` call said Cloudinary/imgbb were both missing,
+blocking an IG carousel; user pushed back that both were set in `honk.env`.
+Checked the file directly (key **names** only, via `grep -oE '^[A-Z0-9_]+='`,
+never values) — confirmed both existed, but only as `PROTOCODE__CLOUDINARY_*`
+/ `PROTOCODE__IMGBB_API_KEY` (account-scoped), not bare/default keys.
+**Root cause:** `config.ts`'s platform section has always resolved credentials
+per named account (`env(key, account)` / `discoverAccounts`, the `ACCOUNT__KEY`
+prefix scheme) — the media-provider section right next to it never did; it
+only ever checked bare keys. `media/upload.ts` (the code `media_upload`
+actually calls) was already correctly account-aware — the bug was purely in
+the status report being account-blind while reality wasn't, so the carousel
+was likely never actually blocked, just misreported. **Fix:** made the media
+block in `config.ts` account-aware, mirroring the platform logic; reused
+`upload.ts`'s own `cloudinaryCreds()` for the `CLOUDINARY_URL`-one-liner
+fallback instead of re-deriving it separately in `config.ts`, so the two
+paths can't drift apart again. Verified live against the real `honk.env` —
+both providers now correctly show `✓ account "protocode"`. 2 new regression
+tests in `test/config.test.mjs` (201 unit total, +2) + build:check + 51-check
+smoke (unchanged) + pack:smoke green. Shipped on `feature/INIT-019-media-account-scope`.
+
+## Previous Session (2026-07-29/30) — v1.0.0 GitHub Release, INIT-016/017/018 (output performance, craft-technique skills, docs audit)
 
 Picked up post-1.0 with H1 (delegation + first UI) open but every concrete H1
 item gated on a scope call the user needed to make (BETA-011 UI is an explicit
@@ -189,7 +229,7 @@ commit.
 Docs-only; no code touched. 199 unit + 51-check smoke + build:check +
 pack:smoke green (all four gates rerun to confirm, unaffected as expected).
 
-## Previous Session (2026-07-27/28) — repo repair, INIT-014, INIT-015, cut v1.0.0
+## Older Session (2026-07-27/28) — repo repair, INIT-014, INIT-015, cut v1.0.0
 
 **0. Repo repair (first thing, before any other work).** First session on the real
 host since the prior sandboxed session (2026-07-06/07). `.git/index` was **entirely
@@ -372,5 +412,7 @@ here is urgent; pick based on what you want next.
   `~/.claude/honk.env` is fully populated (learned the hard way this session).
 - **Git flow:** branch off `development`, merge `--no-ff`, push; `main` via PR only. Commit
   via `git commit -F <msgfile>`. Ticket IDs: confirm next free INIT-xxx against git history
-  (INIT-015 was this session's last; `pg`'s counter drifts).
+  (INIT-019 was this session's last; `pg ticket create` prints an ID but doesn't
+  reliably register it — PROJECT_STATUS.md's Completed Tickets table is the
+  source of truth, not `pg ticket list`).
 - **Document permission scopes** for platform-touching features (`.env.example` + skill).
