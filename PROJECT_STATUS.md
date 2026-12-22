@@ -39,7 +39,7 @@ Branch: `feature/ALPHA-009-content-foundations`.
 ## Active Tickets
 
 **INIT-023** (Threads + LinkedIn) waits for the user's tokens. Everything else from the
-2026-12-22 rework (INIT-020 to INIT-024) is done and in *Completed*.
+2026-12-22 rework (INIT-020 to INIT-025) is done and in *Completed*.
 
 **Why the rework (2026-12-22).** The user reported that Honk "performs really badly". Live
 numbers: the median post reaches 1 account (21 Instagram and 24 Facebook posts, 50 reach in
@@ -147,6 +147,7 @@ see `SESSION_HANDOFF.md` → NEXT.
 | INIT-022 | **Windows autostart** without admin rights (`npm run autostart`). Replaces the `schtasks` attempt that ended in Access Denied. | ✅ Done 2026-12-22 |
 | INIT-023 | **Channels.** LinkedIn personal profile (was ALPHA-018) and Threads with topics, carousels, link cards and token renewal. User decision 2026-12-22: invest in these two. | 🟡 Built; needs the user's tokens and one checked live post each |
 | INIT-024 | **Card composer rebuilt**: text sized to fill the card and never cut, JPEG, six new templates, whole carousels in one call, preview without upload, guarded image loading. | ✅ Done 2026-12-22 |
+| INIT-025 | **Honest metrics coverage.** The performance report hid 17 of 46 known posts, dropped 19 of 29 readings when filtered by account, and showed unknown reach as 0; the daily sync never measured anything. Report now states coverage and age; daily sync measures new posts daily, older ones monthly. | ✅ Done 2026-12-22 |
 
 ## Next Up
 
@@ -207,7 +208,7 @@ Full phase tables in `PROJECT_HISTORY.md`.
 | Platforms supported | 7 (Instagram, Facebook, Threads, LinkedIn, X, TikTok, Bluesky) |
 | MCP tools | 37 (list: `TOOLS.md`) |
 | Claude Code skills | 17 |
-| Tests | 313 unit (`node:test`) + MCP smoke test + packaging test |
+| Tests | 318 unit (`node:test`) + MCP smoke test + packaging test |
 | npm package | `honk` v1.0.0 (registry publish descoped indefinitely — install via git clone) |
 | Dependencies | 2 (`@modelcontextprotocol/sdk`, `sharp`) — unchanged |
 | Agent surfaces | 5 (Claude Code, Claude Desktop, Hermes, OpenClaw/generic, CLI/npm) |

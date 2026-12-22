@@ -115,7 +115,7 @@ Merge the `mcpServers` block into your Claude Desktop config file:
 }
 ```
 
-**Scheduled posts need the scheduler.** It sends due posts, samples metrics (24 h, 3, 7 and 28 days) and records followers daily. Two ways to run it:
+**Scheduled posts need the scheduler.** It sends due posts, samples metrics (24 h, 3, 7 and 28 days) and once a day records followers and measures recent posts, including ones not made with Honk. Two ways to run it:
 
 - **Always on (Windows, recommended):** run `npm run autostart` in `honk-server` once. It adds one file to your own Startup folder and starts the scheduler now; no admin rights needed. `npm run autostart:remove` undoes it.
 - **While your client is open:** use `start.js` instead of `run.js`.

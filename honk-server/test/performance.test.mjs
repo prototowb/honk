@@ -139,7 +139,8 @@ test('a metric nobody listed as an interaction is not scored', () => {
 });
 
 test('templates are compared once there is enough data, and low reach is called out before that', () => {
-  assert.match(perf.formatPerformance(perf.postPerformance({ platform: 'facebook' }), []), /distribution problem/);
+  analytics.record('threads', 'unseen', { views: 2, likes: 0 });
+  assert.match(perf.formatPerformance(perf.postPerformance({ platform: 'threads' }), []), /distribution problem/);
   for (const [t, likes] of [['good', 30], ['weak', 2]]) for (let i = 0; i < perf.MIN_POSTS_PER_GROUP; i++) {
     const url = `https://cdn.example/${t}${i}.jpg`;
     assets.register({ url, hash: `${t}${i}`.padEnd(16, '0'), source: 'compose', template: t });
@@ -150,4 +151,46 @@ test('templates are compared once there is enough data, and low reach is called 
   const out = perf.formatPerformance(perf.postPerformance(f), perf.templatePerformance(f), { filter: f });
   assert.match(out, /By template/);
   assert.doesNotMatch(out, /distribution problem/);
+});
+
+// ── INIT-025: say what is not known ─────────────────────────────────────────
+
+test('a snapshot without an account belongs to the account that owns the post', () => {
+  posts.upsert({ platform: 'instagram', post_id: 'owned', account: 'owner', source: 'sync' });
+  analytics.record('instagram', 'owned', { reach: 2 });        // taken with the default credentials
+  assert.deepEqual(perf.postPerformance({ account: 'owner' }).map(p => [p.post_id, p.account]), [['owned', 'owner']]);
+  assert.ok(!perf.postPerformance({ account: '' }).some(p => p.account), 'default means default, not everyone');
+});
+
+test('unknown reach is not zero reach', () => {
+  const f = { platform: 'facebook', account: 'silent' };
+  assets.register({ url: 'https://cdn.example/s.jpg', hash: 's'.padEnd(16, '0'), source: 'compose', template: 'cover' });
+  assets.recordUsage(['https://cdn.example/s.jpg'], { platform: 'facebook', post_id: 's1', at: '2026-07-10T00:00:00Z' });
+  analytics.record('facebook', 's1', { post_clicks: 0 }, 'silent');
+  const templates = perf.templatePerformance(f);
+  assert.equal(templates[0].median_reach, null);
+  const out = perf.formatPerformance(perf.postPerformance(f), templates, { filter: f });
+  assert.match(out, /reach not reported/);
+  assert.doesNotMatch(out, /distribution problem|reach 0|reach null/);
+  assert.match(out, /can't tell whether anybody sees/);
+});
+
+test('the low-reach warning names the platform it is about', () => {
+  analytics.record('instagram', 'n1', { reach: 900 }, 'mixed');
+  analytics.record('threads', 'n2', { views: 3 }, 'mixed');
+  const f = { account: 'mixed' };
+  assert.match(perf.formatPerformance(perf.postPerformance(f), [], { filter: f }), /seeing the posts on threads \(/);
+});
+
+test('posts that were never measured are counted, and only where metrics exist', () => {
+  const f = { account: 'gaps' };
+  for (const id of ['g1', 'g2', 'g3']) posts.upsert({ platform: 'instagram', post_id: id, account: 'gaps', source: 'sync' });
+  posts.upsert({ platform: 'linkedin', post_id: 'g4', account: 'gaps', source: 'direct' });
+  assert.match(perf.formatPerformance(perf.postPerformance(f), [], { filter: f }), /3 known post\(s\).*never measured/);
+  analytics.record('instagram', 'g1', { reach: 1 }, 'gaps');
+  assert.match(perf.formatPerformance(perf.postPerformance(f), [], { filter: f }), /1 of 3 known post\(s\) measured/);
+  for (const id of ['g2', 'g3']) analytics.record('instagram', id, { reach: 1 }, 'gaps');
+  const full = perf.formatPerformance(perf.postPerformance(f), [], { filter: f });
+  assert.match(full, /3 of 3 known post\(s\) measured/);
+  assert.doesNotMatch(full, /never measured/);
 });

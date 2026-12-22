@@ -3,8 +3,8 @@
 > Rolling handoff, replaced at the end of every session. History: `PROJECT_HISTORY.md`,
 > `CHANGELOG.md`. Current state: `PROJECT_STATUS.md`.
 
-**Session:** 2026-12-22 · **Branch:** `feature/INIT-020-boot-fix` (from `development`) ·
-**Committed:** yes, on this branch only; not pushed, not merged.
+**Session:** 2026-12-22 · **Branch:** `feature/INIT-025-honest-metrics-coverage` (from `feature/INIT-020-boot-fix`, which is from `development`) ·
+**Committed:** yes; neither branch is pushed or merged. Merging the INIT-025 branch brings in both.
 
 ## This Session
 
@@ -18,6 +18,9 @@ The user reported that Honk "performs really badly". Two separate causes were fo
 
 Shipped: INIT-020 (boot), INIT-021 (SQLite core, safe sending, honest metrics), INIT-022
 (autostart), INIT-023 (Threads and LinkedIn, untested live), INIT-024 (card composer).
+INIT-025 (same day): the performance report now says which posts have no reading, no longer shows
+unknown reach as 0 or drops readings when filtered by account, and the daily sync measures posts.
+
 Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHITECTURE.md`.
 
 ## User Decisions (2026-12-22)
@@ -36,11 +39,21 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
 - It runs **from this checkout**. Checking out a branch without this work would break autostart
   and bring back code that writes the old JSON files. Merge before switching branches.
 
+- The scheduler running now (started 2026-12-22 19:19 UTC) and open MCP sessions still use the code
+  from before INIT-025. The new daily sync and report start after the next sign-in or restart.
+
 ## Verified / Not Verified
 
 - Verified: unit (Node 24 and 22.13.0), smoke, `build:check` and `pack:smoke`; autostart; read-only sync against the real
   Instagram and Facebook accounts; import of a copy of the real data; 4 processes writing 400
   queue items and 400 assets with none lost.
+- `analytics_sync` ran on the real accounts on 2026-12-22: 45 of 46 posts have a reading, median reach
+  1 on both platforms, 50 in total. The remaining Instagram post predates the business account and
+  never gets metrics, so the daily sync logs one error for it.
+- Whether Facebook posts are public could not be checked from here: Facebook's embed page also
+  refuses a post known to be public.
+- `pg ticket create` prints an ID but saves nothing here and converts `PROJECT_STATUS.md` to CRLF.
+  Add tickets by hand.
 - **Not verified:** any Threads or LinkedIn call with a real token; any live publish through the
   new code (none was made); real uploads through the rewritten Cloudinary/imgbb uploader; macOS
   and Linux.
@@ -69,5 +82,5 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
   `.env.example` and `honk-server/env.example`. Test live through `run.js`, not `index.js`.
 - **Always confirm post content with the user before publishing.**
 - **Gates:** `npm test`, `test:smoke`, `pack:smoke` (honk-server) and `build:check` (root).
-- **Git:** branch from `development`, merge `--no-ff`, `main` through PRs only. Next free ticket: INIT-025.
+- **Git:** branch from `development`, merge `--no-ff`, `main` through PRs only. Next free ticket: INIT-026.
 - Releasing: `RELEASING.md`. Descoped items live only in `PROJECT_STATUS.md`.

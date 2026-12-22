@@ -4,7 +4,7 @@
 import * as instagram from '../adapters/instagram.js';
 import * as facebook  from '../adapters/facebook.js';
 import * as threads   from '../adapters/threads.js';
-import { fetchAccountStats, fetchMetrics, lastAccountSnapshot, SUPPORTED_PLATFORMS } from './analytics.js';
+import { fetchAccountStats, fetchMetrics, lastAccountSnapshot, lastSnapshotAt, SUPPORTED_PLATFORMS } from './analytics.js';
 import { discoverAccounts, env, hasAll } from './env.js';
 import { getMeta, setMeta } from './db.js';
 import { redactSecrets } from './http.js';
@@ -42,7 +42,19 @@ export function targets(platform?: string, account?: string): Target[] {
 
 export interface SyncResult extends Target { followers: number | null; posts: number; measured: number; errors: string[] }
 
-export async function syncOne(t: Target, { metrics = true, limit = 25 } = {}): Promise<SyncResult> {
+// New posts change daily; old ones barely move. Going by the age of the last
+// reading, not by what it contains, keeps a post whose reach is never reported
+// from being fetched again every day.
+const DAY = 86_400_000;
+function needsReading(platform: string, p: RemotePost, now: number): boolean {
+  const last = lastSnapshotAt(platform, p.post_id);
+  if (!last) return true;
+  const isNew = now - new Date(p.published_at).getTime() < 28 * DAY;
+  return now - new Date(last).getTime() >= (isNew ? 20 * 3_600_000 : 30 * DAY);
+}
+
+// metrics: 'all' reads every listed post, 'due' only those that need it.
+export async function syncOne(t: Target, { metrics = 'all', limit = 25, now = Date.now() }: { metrics?: 'all' | 'due'; limit?: number; now?: number } = {}): Promise<SyncResult> {
   const r: SyncResult = { ...t, followers: null, posts: 0, measured: 0, errors: [] };
   const guard = async (what: string, fn: () => Promise<void>) => {
     try { await fn(); } catch (e) { r.errors.push(`${what}: ${redactSecrets((e as Error).message)}`); }
@@ -60,16 +72,15 @@ export async function syncOne(t: Target, { metrics = true, limit = 25 } = {}): P
     r.posts = recent.length;
   });
 
-  if (metrics) {
-    let failures = 0;
-    for (let i = 0; i < recent.length; i += 5) {
-      await Promise.all(recent.slice(i, i + 5).map(async p => {
-        try { await fetchMetrics(t.platform, p.post_id, t.account); r.measured++; }
-        catch (e) { if (!failures++) r.errors.push(`metrics for ${p.post_id}: ${redactSecrets((e as Error).message)}`); }
-      }));
-    }
-    if (failures > 1) r.errors.push(`…and ${failures - 1} more post(s) without metrics.`);
+  const toMeasure = metrics === 'all' ? recent : recent.filter(p => needsReading(t.platform, p, now));
+  let failures = 0;
+  for (let i = 0; i < toMeasure.length; i += 5) {
+    await Promise.all(toMeasure.slice(i, i + 5).map(async p => {
+      try { await fetchMetrics(t.platform, p.post_id, t.account); r.measured++; }
+      catch (e) { if (!failures++) r.errors.push(`metrics for ${p.post_id}: ${redactSecrets((e as Error).message)}`); }
+    }));
   }
+  if (failures > 1) r.errors.push(`…and ${failures - 1} more post(s) without metrics.`);
   return r;
 }
 
@@ -82,7 +93,7 @@ export async function syncIfDue(now = Date.now()): Promise<SyncResult[]> {
     const key = `sync_attempt:${t.platform}:${t.account}`;
     if (now - Number(getMeta(key) ?? 0) < 3 * 3_600_000) continue;
     setMeta(key, String(now));
-    out.push(await syncOne(t, { metrics: false }));
+    out.push(await syncOne(t, { metrics: 'due', now }));
   }
   return out;
 }

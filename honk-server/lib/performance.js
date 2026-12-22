@@ -33,8 +33,9 @@ function exposure(m) {
 }
 const median = (xs) => {
     const s = [...xs].sort((a, b) => a - b);
-    return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0;
+    return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null;
 };
+const knownReach = (ps) => ps.map(p => p.reach).filter((x) => x !== null);
 function key(platform, postId) {
     return `${platform}:${postId}`;
 }
@@ -71,11 +72,11 @@ function templatesByPost() {
     }
     return map;
 }
+const inAccount = (account, filter) => filter.account === undefined || (account ?? '') === filter.account;
 export function postPerformance(filter = {}) {
     const snaps = latestPerPost(allSnapshots({ platform: filter.platform }));
     const templates = templatesByPost();
     return snaps
-        .filter(s => !filter.account || s.account === filter.account)
         .map(s => {
         const tpls = templates.get(key(s.platform, s.post_id));
         const post = posts.get(s.platform, s.post_id);
@@ -83,7 +84,8 @@ export function postPerformance(filter = {}) {
         return {
             post_id: s.post_id,
             platform: s.platform,
-            account: s.account,
+            // Readings taken with the default credentials carry no account.
+            account: s.account || post?.account || null,
             ts: s.ts,
             ...(tpls && tpls.length === 1 ? { template: tpls[0] } : {}),
             ...(tpls && tpls.length > 1 ? { ambiguousTemplates: tpls } : {}),
@@ -95,7 +97,14 @@ export function postPerformance(filter = {}) {
             excerpt: text.length > 60 ? text.slice(0, 57) + '…' : text,
         };
     })
+        .filter(p => inAccount(p.account, filter))
         .sort((a, b) => b.score - a.score || (b.reach ?? 0) - (a.reach ?? 0));
+}
+// Posts we know exist but have no reading for.
+function unmeasured(filter) {
+    const measured = new Set(allSnapshots({ platform: filter.platform }).map(s => key(s.platform, s.post_id)));
+    return posts.list({ platform: filter.platform, limit: -1 })
+        .filter(p => SUPPORTED_PLATFORMS.includes(p.platform) && inAccount(p.account, filter) && !measured.has(key(p.platform, p.post_id))).length;
 }
 // Grouped by platform+template, NOT template alone: each platform's metric
 // set is different shape (IG: likes/comments/saved/shares; FB: engagements/
@@ -118,7 +127,7 @@ export function templatePerformance(filter = {}) {
         const best = group.reduce((a, b) => (b.score > a.score ? b : a));
         stats.push({
             platform, template, posts: group.length, avg_score: Math.round(avg * 100) / 100,
-            median_reach: median(group.map(p => p.reach ?? 0)), best_post_id: best.post_id,
+            reach_known: knownReach(group).length, median_reach: median(knownReach(group)), best_post_id: best.post_id,
         });
     }
     return stats.sort((a, b) => b.avg_score - a.avg_score);
@@ -140,22 +149,32 @@ function followerLines(filter) {
 export function formatPerformance(ranked, templates, { limit = 20, filter = {} } = {}) {
     const followers = followerLines(filter);
     const audience = followers.length ? ['Audience:', ...followers, ''] : [];
+    const missing = unmeasured(filter);
     if (!ranked.length)
-        return [...audience, 'No analytics snapshots yet, so there is nothing to report. Run analytics_sync to load existing posts and their metrics.'].join('\n');
-    const out = [...audience, 'Reach per platform (latest reading of each post):'];
-    let enoughReach = false;
+        return [...audience, `No analytics snapshots yet, so there is nothing to report. ${missing ? `${missing} known post(s) were never measured. ` : ''}`
+                + 'Run analytics_sync to load existing posts and their metrics.'].join('\n');
+    const read = ranked.map(p => p.ts.slice(0, 10)).sort();
+    const out = [...audience,
+        `Coverage: ${ranked.length} of ${ranked.length + missing} known post(s) measured, readings from ${read[0]}${read[0] === read.at(-1) ? '' : ` to ${read.at(-1)}`}.`
+            + (missing ? ` ${missing} never measured and missing below. analytics_sync fills this in, except for posts Instagram has no metrics for (made before the account became a business account).` : ''),
+        '', 'Reach per platform (latest reading of each post):'];
+    const low = [], unknown = [];
     for (const platform of [...new Set(ranked.map(p => p.platform))]) {
         const group = ranked.filter(p => p.platform === platform);
-        const known = group.map(p => p.reach).filter((x) => x !== null);
+        const known = knownReach(group);
         const med = median(known);
-        if (med >= MIN_MEDIAN_REACH)
-            enoughReach = true;
+        if (med === null)
+            unknown.push(platform);
+        else if (med < MIN_MEDIAN_REACH)
+            low.push(platform);
         out.push(`  ${platform}: ${group.length} post(s), ${known.length
-            ? `median reach ${med}, best ${Math.max(...known)}, total ${known.reduce((a, b) => a + b, 0)}`
+            ? `median reach ${med}, best ${Math.max(...known)}, total ${known.reduce((a, b) => a + b, 0)}${known.length < group.length ? ` (reported for ${known.length})` : ''}`
             : 'reach not reported'}, ${group.reduce((n, p) => n + p.score, 0)} interaction(s)`);
     }
-    if (!enoughReach)
-        out.push('', `⚠ Almost nobody is seeing these posts (median reach under ${MIN_MEDIAN_REACH}). That is a distribution problem, not a copy or design`, '  problem: do not draw conclusions about hooks, templates or times from this. First confirm that posts are visible to the public and', '  that the account is eligible for recommendations, then work on getting in front of people.');
+    if (low.length)
+        out.push('', `⚠ Almost nobody is seeing the posts on ${low.join(' and ')} (median reach under ${MIN_MEDIAN_REACH}). That is a distribution problem, not a copy or design`, '  problem: do not draw conclusions about hooks, templates or times from this. First confirm that posts are visible to the public and', '  that the account is eligible for recommendations, then work on getting in front of people.');
+    if (unknown.length)
+        out.push('', `Reach on ${unknown.join(' and ')} is unknown, so this can't tell whether anybody sees those posts. Run analytics_sync for a current reading.`);
     const shown = ranked.slice(0, limit);
     out.push('', 'Posts (score = likes, comments, saves, shares and similar; our own comments are not counted):', ...shown.map(p => `  ${p.post_id} | ${p.platform}${p.account ? `/${p.account}` : ''}`
         + (p.published_at ? ` | ${p.published_at.slice(0, 10)}` : '') + (p.format ? ` | ${p.format}` : '')
@@ -164,7 +183,7 @@ export function formatPerformance(ranked, templates, { limit = 20, filter = {} }
     if (ranked.length > shown.length)
         out.push(`  … ${ranked.length - shown.length} more (raise limit to see them)`);
     if (templates.length) {
-        const solid = templates.filter(t => t.posts >= MIN_POSTS_PER_GROUP && t.median_reach >= MIN_MEDIAN_REACH);
+        const solid = templates.filter(t => t.reach_known >= MIN_POSTS_PER_GROUP && (t.median_reach ?? 0) >= MIN_MEDIAN_REACH);
         const comparable = [...new Set(solid.map(t => t.platform))].flatMap(p => {
             const g = solid.filter(t => t.platform === p);
             return g.length > 1 ? g : [];
@@ -173,7 +192,7 @@ export function formatPerformance(ranked, templates, { limit = 20, filter = {} }
             ? ['By template (average score; compare only within one platform, and treat small gaps as noise):',
                 ...comparable.map(t => `  ${t.platform}/${t.template} | ${t.posts} posts | avg ${t.avg_score} | median reach ${t.median_reach}`)]
             : [`Template comparison withheld: it needs at least 2 templates on one platform with ${MIN_POSTS_PER_GROUP}+ posts each and a median reach of ${MIN_MEDIAN_REACH}+. `
-                    + `Now: ${templates.map(t => `${t.platform}/${t.template} ${t.posts} post(s), reach ${t.median_reach}`).join('; ')}.`]));
+                    + `Now: ${templates.map(t => `${t.platform}/${t.template} ${t.posts} post(s), reach ${t.median_reach ?? 'not reported'}`).join('; ')}.`]));
     }
     return out.join('\n');
 }

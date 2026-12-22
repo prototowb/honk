@@ -61,7 +61,7 @@ async function sampleMetrics(): Promise<void> {
 
 async function sync(): Promise<void> {
   for (const r of await syncIfDue()) {
-    log(`sync ${r.platform}/${r.account || 'default'}: ${r.followers ?? '?'} followers, ${r.posts} posts`);
+    log(`sync ${r.platform}/${r.account || 'default'}: ${r.followers ?? '?'} followers, ${r.posts} posts, ${r.measured} measured`);
     for (const e of r.errors) log(`  ${e}`);
   }
 }

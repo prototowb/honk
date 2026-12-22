@@ -61,6 +61,10 @@ export function report({ platform, post_id, limit = 50 }: { platform?: string; p
   return allSnapshots({ platform, post_id }).slice(-limit).reverse();
 }
 
+export function lastSnapshotAt(platform: string, postId: string): string | null {
+  return one<{ ts: string }>('SELECT ts FROM snapshots WHERE platform = ? AND post_id = ? ORDER BY ts DESC LIMIT 1', platform, postId)?.ts ?? null;
+}
+
 // ── Account level: is the audience growing? ──────────────────────────────────
 
 export interface AccountSnapshot { ts: string; platform: string; account: string; followers: number | null; metrics: Record<string, unknown> }

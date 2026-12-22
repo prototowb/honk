@@ -45,6 +45,9 @@ export function allSnapshots({ platform, post_id } = {}) {
 export function report({ platform, post_id, limit = 50 } = {}) {
     return allSnapshots({ platform, post_id }).slice(-limit).reverse();
 }
+export function lastSnapshotAt(platform, postId) {
+    return one('SELECT ts FROM snapshots WHERE platform = ? AND post_id = ? ORDER BY ts DESC LIMIT 1', platform, postId)?.ts ?? null;
+}
 export async function fetchAccountStats(platform, account = '') {
     const { followers, metrics } = await adapterFor(platform).getAccountStats(account);
     const ts = new Date().toISOString();

@@ -289,6 +289,10 @@ rate_limits()                                // HTTP 429s seen per platform
 Run `analytics_sync` first, then read `analytics_performance`. Metrics exist for
 Instagram, Facebook and Threads. LinkedIn (personal), X, TikTok and Bluesky have none here.
 
+**Check the coverage line first.** It says how many known posts have a reading and
+how old the readings are. Say so when posts are missing, and never report unknown
+reach (`?`, "not reported") as zero.
+
 **Answer honestly from small numbers.** The report leaves out template comparisons
 until there is enough data, and says when reach is too low to learn anything. Then
 the problem is distribution, not wording: don't explain results with hooks,
@@ -303,5 +307,6 @@ one. Useful next steps, in this order:
    than publishing does.
 
 While the **scheduler** runs, each IG, FB and Threads post is measured at 24 hours,
-3, 7 and 28 days, and followers are recorded daily. Without it, `analytics_sync`
-reads the current state on request.
+3, 7 and 28 days. Once a day it also records followers and measures the recent
+posts not made with Honk (new ones daily, older ones monthly). Without it,
+`analytics_sync` reads the current state on request.

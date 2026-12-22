@@ -88,8 +88,8 @@ There is no un-publish, so sending is built around that:
 ### One account per publish (INIT-021)
 Content, policy and credentials always come from the same account (`lib/resolve-account.ts`). Reading tools default to the active brand; publishing without `account` is refused while a non-default brand is active. Earlier, policy came from the active brand and credentials from the default account.
 
-### No conclusions from noise (INIT-021)
-`analytics_performance` scores an explicit list of interactions, never counts our own comments, and withholds template comparisons below 4 posts per template and a median reach of 100. Below that reach it says that the problem is distribution.
+### No conclusions from noise (INIT-021, INIT-025)
+`analytics_performance` scores an explicit list of interactions, never counts our own comments, and withholds template comparisons below 4 posts per template and a median reach of 100. Below that reach it says that the problem is distribution. Unknown is never shown as zero: unreported reach stays `null`, and the report counts known posts (`posts`) that have no reading. The daily sync decides what to measure by the age of the last reading, not by its content, so a post whose reach is never reported isn't fetched every day.
 
 ### Credentials
 All secrets are env vars. The MCP server reads `process.env.*` at call time. Never stored in queue items or passed through tools. Every surface loads them from `~/.claude/honk.env`. The exception is a renewed Threads token, which is kept in `honk.db`; the user's env file is never rewritten.

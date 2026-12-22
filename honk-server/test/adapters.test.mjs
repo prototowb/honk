@@ -17,7 +17,7 @@ const threads   = await import('../adapters/threads.js');
 const linkedin  = await import('../adapters/linkedin.js');
 const { facets } = await import('../adapters/bluesky.js');
 const { refreshThreadsToken, threadsToken } = await import('../lib/tokens.js');
-const { syncOne } = await import('../lib/sync.js');
+const { syncOne, syncIfDue } = await import('../lib/sync.js');
 const posts = await import('../lib/posts.js');
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
@@ -123,4 +123,20 @@ test('sync records followers, existing posts and metrics, and survives one bad p
   const r = await syncOne({ platform: 'instagram', account: '' });
   assert.deepEqual([r.followers, r.posts, r.measured, r.errors.length], [5, 2, 1, 1]);
   assert.equal(posts.get('instagram', '1').content.caption, 'c1');
+});
+
+test('the daily sync measures posts that need it, not every post every day', async () => {
+  const day = 86_400_000, now = Date.now();
+  const old = new Date(now - 90 * day).toISOString(), fresh = new Date(now - 2 * day).toISOString();
+  let measured = [];
+  stub(r => {
+    if (r.path.endsWith('/insights')) { measured.push(r.path.split('/').at(-2)); return json({ data: [] }); }   // reach never reported
+    if (r.path.endsWith('/20/posts')) return json({ data: [{ id: 'fb-old', message: 'a', created_time: old }, { id: 'fb-new', message: 'b', created_time: fresh }] });
+    if (r.path.endsWith('/media') || r.path.endsWith('/threads')) return json({ data: [] });
+    return json({ followers_count: 3, access_token: 'renewed-token', expires_in: 1 });
+  });
+  const run = async at => { measured = []; await syncIfDue(at); return measured.filter(id => id.startsWith('fb-')).sort(); };
+  assert.deepEqual(await run(now), ['fb-new', 'fb-old'], 'never measured: both');
+  assert.deepEqual(await run(now + day), ['fb-new'], 'an old post is not refetched daily, even without a reach value');
+  assert.deepEqual(await run(now + 31 * day), ['fb-new', 'fb-old'], 'old posts get a new reading after a month');
 });
