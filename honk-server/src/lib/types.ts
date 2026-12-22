@@ -68,10 +68,14 @@ export interface BrandProfile {
 
 // ── Platform specs ───────────────────────────────────────────────────────────
 
+// weighted = X's counting (a URL is 23, CJK and emoji count 2)
+// threads  = characters, but emoji count as their UTF-8 bytes
+export type TextUnit = 'chars' | 'graphemes' | 'weighted' | 'threads';
+
 export interface TextSpec {
   field: string;
   max: number;
-  unit: 'chars' | 'graphemes';
+  unit: TextUnit;
   required: boolean;
 }
 
@@ -94,6 +98,7 @@ export interface PlatformSpec {
   media?: MediaSpec;
   altText?: boolean;
   firstComment?: boolean;
+  extraFields?: string[];    // further content fields the adapter understands
   credentials: string[];
 }
 
@@ -123,7 +128,10 @@ export interface PublishResult {
 
 // ── Queue ────────────────────────────────────────────────────────────────────
 
-export type QueueStatus = 'draft' | 'pending' | 'dispatched' | 'published' | 'failed';
+// dispatched = being sent right now (claimed by one process)
+// unknown    = sent, but the outcome was never learned; may be live, never auto-retried
+// missed     = its time passed while no scheduler was running; held for the user
+export type QueueStatus = 'draft' | 'pending' | 'dispatched' | 'published' | 'failed' | 'unknown' | 'missed';
 
 export interface QueueItem {
   id: string;
@@ -137,14 +145,18 @@ export interface QueueItem {
   status: QueueStatus;
   scheduled_at: string | null;
   created_at: string;
+  dispatched_at?: string | null;
   published_at: string | null;
+  post_id?: string | null;
   result: string | null;
   error: string | null;
+  // IDs already live from an interrupted multi-part post, so a retry resumes.
+  progress?: { posted_ids: string[] } | null;
 }
 
 // ── Audit ────────────────────────────────────────────────────────────────────
 
-export type AuditStatus = 'published' | 'failed' | 'dry_run';
+export type AuditStatus = 'published' | 'failed' | 'dry_run' | 'unknown';
 export type AuditSource = 'direct' | 'queue' | 'scheduler';
 
 export interface AuditEntry {
@@ -179,6 +191,8 @@ export interface FollowupJob {
   created_at: string;
   due_at: string;
   attempts: number;
+  stage?: number;            // index into the sampling schedule
+  last_error?: string | null;
 }
 
 // ── Rate limits ──────────────────────────────────────────────────────────────

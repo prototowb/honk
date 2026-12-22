@@ -1,11 +1,12 @@
 import { PLATFORM_SPECS, measure, sliceUnits, splitIntoChunks } from './specs.js';
+import type { TextUnit } from './types.js';
 
 interface AdaptOneResult {
   format: 'single' | 'thread';
   content: Record<string, unknown>;
   units: number;
   limit: number;
-  unit: 'chars' | 'graphemes';
+  unit: TextUnit;
   fits: boolean;
   notes: string[];
   error?: string;

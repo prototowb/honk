@@ -33,7 +33,7 @@ test('media field must be an http(s) url', () => {
   assert.equal(validate('instagram', { caption: 'hi', image_url: 'https://x/y.jpg' }).ok, true);
 });
 
-test('instagram carousel accepts 2–10 http(s) image urls', () => {
+test('instagram carousel accepts 2–20 http(s) image urls', () => {
   const v = validate('instagram', { caption: 'hi', image_urls: ['https://x/1.jpg', 'https://x/2.jpg'] });
   assert.equal(v.ok, true);
 });
@@ -41,7 +41,7 @@ test('instagram carousel accepts 2–10 http(s) image urls', () => {
 test('instagram carousel rejects fewer than 2 images', () => {
   const v = validate('instagram', { caption: 'hi', image_urls: ['https://x/1.jpg'] });
   assert.equal(v.ok, false);
-  assert.match(v.errors.join(), /2–10/);
+  assert.match(v.errors.join(), /2–20/);
 });
 
 test('instagram carousel rejects a non-url slide', () => {
@@ -188,4 +188,19 @@ test('formatValidation renders a Policy section from notes', () => {
   const out = formatValidation({ ok: true, label: 'X (Twitter)', errors: [], warnings: [], notes: ['Disclosure "Ad" present ✓'] });
   assert.match(out, /Policy:/);
   assert.match(out, /Disclosure "Ad" present/);
+});
+
+// ── INIT-021 ────────────────────────────────────────────────────────────────
+
+test('a field the platform would drop is an error, not silence', () => {
+  assert.match(validate('x', { text: 'hi', image_url: 'https://x/1.jpg' }).errors.join(), /no "image_url" field/);
+  assert.match(validate('bluesky', { text: 'hi', image_url: 'https://x/1.jpg' }).errors.join(), /would be dropped/);
+  assert.equal(validate('threads', { text: 'hi', topic_tag: 'webdev' }).ok, true);
+  assert.equal(validate('threads', { text: 'hi', topic_tag: 'web.dev' }).ok, false);
+  assert.equal(validate('linkedin', { text: 'hi', link_url: 'https://x.y', image_url: 'https://x/1.jpg' }).ok, false);
+});
+
+test('x counts links as 23 and emoji as 2', () => {
+  assert.equal(validate('x', { text: 'a'.repeat(250) + ' https://example.com/' + 'b'.repeat(200) }).ok, true);
+  assert.equal(validate('x', { text: '😀'.repeat(141) }).ok, false);
 });

@@ -1,23 +1,29 @@
 {
   "id": "square-dark",
   "name": "Square Dark",
-  "description": "1080×1080 square feed post (Instagram / Threads / Facebook). Editorial card: brand row, hero headline on a layered surface, body, accent footer.",
+  "description": "1080×1080 square feed post. Brand row, headline as large as it fits, body copy on a full-width band.",
+  "kind": "editorial",
   "dimensions": { "width": 1080, "height": 1080 },
-  "platforms": ["instagram", "threads", "facebook"],
+  "platforms": ["instagram", "facebook", "threads"],
+  "margin": 84,
   "layout": {
-    "headline": { "x": 124, "y": 404, "lineHeight": 90, "wrap": 18, "maxLines": 3 },
-    "body":     { "x": 124, "gap": 64, "lineHeight": 50, "wrap": 44, "maxLines": 3 }
+    "headline": { "max": 270, "min": 64 },
+    "body": { "max": 46, "min": 34 }
   },
   "variables": [
-    { "id": "headline",      "label": "Headline",       "type": "text",  "required": true,  "default": "" },
-    { "id": "subtext",       "label": "Body",           "type": "text",  "required": false, "default": "" },
-    { "id": "kicker",        "label": "Kicker/eyebrow",  "type": "text", "required": false, "default": "" },
-    { "id": "handle",        "label": "Handle",         "type": "text",  "required": false, "default": "" },
-    { "id": "bg_color",      "label": "Background (dark)", "type": "color", "required": false, "default": "#05091e" },
-    { "id": "surface",       "label": "Surface (panel)",  "type": "color", "required": false, "default": "#121b33" },
-    { "id": "accent",        "label": "Accent",         "type": "color", "required": false, "default": "#1df7ed" },
-    { "id": "heading_color", "label": "Heading text",   "type": "color", "required": false, "default": "#f4f8ff" },
-    { "id": "body_color",    "label": "Body text",      "type": "color", "required": false, "default": "#8ac0dd" },
-    { "id": "bg_image_url",  "label": "Backdrop image URL", "type": "url", "required": false, "default": "" }
+    { "id": "headline", "label": "Headline", "type": "text", "required": true, "default": "" },
+    { "id": "subtext", "label": "Body", "type": "text", "required": false, "default": "" },
+    { "id": "kicker", "label": "Kicker/eyebrow", "type": "text", "required": false, "default": "" },
+    { "id": "handle", "label": "Handle", "type": "text", "required": false, "default": "" },
+    { "id": "source", "label": "Source line", "type": "text", "required": false, "default": "" },
+    { "id": "page", "label": "Page, e.g. 2/7", "type": "text", "required": false, "default": "" },
+    { "id": "bg_color", "label": "Background (dark)", "type": "color", "required": false, "default": "#05091e" },
+    { "id": "surface", "label": "Surface (panel)", "type": "color", "required": false, "default": "#121b33" },
+    { "id": "accent", "label": "Accent", "type": "color", "required": false, "default": "#1df7ed" },
+    { "id": "heading_color", "label": "Heading text", "type": "color", "required": false, "default": "#f4f8ff" },
+    { "id": "body_color", "label": "Body text", "type": "color", "required": false, "default": "#8ac0dd" },
+    { "id": "bg_image_url", "label": "Backdrop image URL", "type": "url", "required": false, "default": "" },
+    { "id": "icon_url", "label": "Circular account icon URL", "type": "url", "required": false, "default": "" },
+    { "id": "logo_url", "label": "Logo URL (bottom right)", "type": "url", "required": false, "default": "" }
   ]
 }

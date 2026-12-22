@@ -63,11 +63,6 @@ test('CTA note reflects a detected call-to-action', () => {
   assert.match(r.notes.join(), /Call-to-action or link detected/);
 });
 
-test('policy falls back to the ACTIVE account when none is given (INIT-006 parity)', () => {
-  brand.setActive('acme');
-  try {
-    const r = contentCheck('bluesky', { text: 'buy now' }, '', { sponsored: true });
-    assert.equal(r.verdict, 'block');
-    assert.match(r.notes.join(), /active brand account "acme"/);
-  } finally { brand.setActive(''); }
+test('the report checks exactly the account it is given (INIT-021)', () => {
+  assert.equal(contentCheck('bluesky', { text: 'buy now' }, 'acme', { sponsored: true }).verdict, 'block');
 });

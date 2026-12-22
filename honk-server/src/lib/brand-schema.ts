@@ -44,7 +44,7 @@ export const BRAND_FIELDS: BrandField[] = [
   { path: 'visual.icon_url', label: 'Icon URL', type: 'url', group: 'Visual identity',
     help: 'Public URL of a circular avatar/icon for the square-news footer.' },
   { path: 'visual.default_template', label: 'Default template', type: 'enum', group: 'Visual identity',
-    options: ['square-dark', 'square-tall', 'story-dark', 'banner-wide', 'square-news'],
+    options: ['square-tall', 'cover', 'stat', 'list', 'quote', 'code', 'cta', 'square-dark', 'square-news', 'story-dark', 'banner-wide'],
     help: 'Template media_compose uses when none is named. square-tall (4:5) gets the most feed reach.' },
 
   // ── Hashtags & CTA ──────────────────────────────────────────────────────────

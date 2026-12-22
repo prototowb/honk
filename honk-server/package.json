@@ -1,7 +1,7 @@
 {
   "name": "honk",
   "version": "1.0.0",
-  "description": "Honk — AI-native MCP server for X, Instagram, TikTok, Facebook, Threads, and Bluesky",
+  "description": "Honk — AI-native MCP server for Instagram, Facebook, Threads, LinkedIn, X, TikTok, and Bluesky",
   "author": "towb",
   "type": "module",
   "main": "index.js",
@@ -26,6 +26,8 @@
     "start": "node run.js",
     "dev": "node --watch index.js",
     "scheduler": "node scheduler/index.js",
+    "autostart": "node scheduler/autostart.js install",
+    "autostart:remove": "node scheduler/autostart.js remove",
     "scheduler:dev": "node --watch scheduler/index.js",
     "pretest": "tsc",
     "test": "node --test \"test/*.test.mjs\"",
@@ -39,7 +41,7 @@
     "sharp": "^0.35.0"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22.13.0"
   },
   "keywords": [
     "mcp",
@@ -51,6 +53,7 @@
     "tiktok",
     "facebook",
     "threads",
+    "linkedin",
     "bluesky",
     "ai-native",
     "queue"

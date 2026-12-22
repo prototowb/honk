@@ -14,7 +14,10 @@ function file(): string {
 export function record(entry: Omit<AuditEntry, 'ts'>): void {
   // Redact at the persistence boundary: platform error bodies / URLs can echo
   // credentials, and the audit log is durable (INIT-006).
-  const line = redactSecrets(JSON.stringify({ ts: new Date().toISOString(), ...entry }));
+  // Per value, before serializing: redacting the finished JSON line could eat a
+  // closing quote and make read() silently drop the entry (INIT-021).
+  const line = JSON.stringify({ ts: new Date().toISOString(), ...entry },
+    (_k, v) => typeof v === 'string' ? redactSecrets(v) : v);
   try {
     appendFileSync(file(), line + '\n');
   } catch {
@@ -48,8 +51,9 @@ export function read({ platform, status, source, limit = 50 }: {
 // a lookback window, or null. Backs duplicate_check (ALPHA-012) so an accidental
 // repost can be caught before it goes out. Entries are most-recent-first, so we
 // stop as soon as we pass the window.
-export function recentDuplicate({ platform, content_hash, withinMs = 7 * 24 * 60 * 60 * 1000 }: {
+export function recentDuplicate({ platform, account, content_hash, withinMs = 7 * 24 * 60 * 60 * 1000 }: {
   platform?: string;
+  account?: string;          // omit to match any account
   content_hash?: string;
   withinMs?: number;
 } = {}): AuditEntry | null {
@@ -61,6 +65,7 @@ export function recentDuplicate({ platform, content_hash, withinMs = 7 * 24 * 60
     // a record written in the same millisecond as the check (ts === now === cutoff)
     // must not match, regardless of sub-millisecond timing (a CI-vs-local flake).
     if (new Date(e.ts).getTime() <= cutoff) break;   // beyond the window; the rest are older
+    if (account !== undefined && (e.account ?? '').toLowerCase() !== account.toLowerCase()) continue;
     if (e.content_hash === content_hash) return e;
   }
   return null;

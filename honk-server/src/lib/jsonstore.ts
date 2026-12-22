@@ -17,14 +17,27 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'fs';
 export function writeJsonAtomic(path: string, data: unknown): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2));
-  renameSync(tmp, path);
+  // Windows refuses the rename while another process has the target open.
+  for (let attempt = 0; ; attempt++) {
+    try { renameSync(tmp, path); return; }
+    catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * 2 ** attempt);
+    }
+  }
 }
 
 export function readJsonOr<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback;
   let raw: string;
+  // Only a missing file means "empty". A locked or unreadable one must throw:
+  // treating it as empty made the next save wipe the store (INIT-021).
   try { raw = readFileSync(path, 'utf8'); }
-  catch { return fallback; }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return fallback;
+    throw e;
+  }
   try { return JSON.parse(raw) as T; }
   catch {
     const backup = `${path}.corrupt-${Date.now()}`;

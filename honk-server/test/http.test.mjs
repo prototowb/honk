@@ -75,3 +75,26 @@ test('fetchWithTimeout passes normal responses through', async () => {
     server.close();
   }
 });
+
+// ── INIT-021 ────────────────────────────────────────────────────────────────
+
+test('redaction hides Meta tokens and any credential value we hold, but keeps the message', async () => {
+  const { redactSecrets } = await import('../lib/http.js');
+  process.env.SOMEBRAND__FACEBOOK_ACCESS_TOKEN = 'plain-secret-value';
+  const out = redactSecrets('Invalid OAuth access token EAABsbCS1234567890abcdef for plain-secret-value: expired');
+  assert.equal(out, 'Invalid OAuth access token [REDACTED] for [REDACTED]: expired');
+  delete process.env.SOMEBRAND__FACEBOOK_ACCESS_TOKEN;
+});
+
+test('commitFetch separates "never sent" from "may be live"', async () => {
+  const { commitFetch } = await import('../lib/http.js');
+  const real = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+    await assert.rejects(commitFetch('P', 'https://x'), e => e.name === 'Error' && /Nothing was published/.test(e.message));
+    globalThis.fetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); };
+    await assert.rejects(commitFetch('P', 'https://x'), { name: 'UnknownOutcomeError' });
+    globalThis.fetch = async () => new Response('x', { status: 502 });
+    await assert.rejects(commitFetch('P', 'https://x'), { name: 'UnknownOutcomeError' });
+  } finally { globalThis.fetch = real; }
+});

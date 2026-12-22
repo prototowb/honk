@@ -11,10 +11,11 @@ honk-server/              ← stdio MCP server (Node.js ESM)
 ├── index.js              ← server entry, tool dispatch
 ├── adapters/             ← one file per platform, no cross-dependencies
 │   ├── x.js              ← X/Twitter OAuth 1.0a
-│   ├── instagram.js      ← Meta Graph API v19 (+ getMetrics)
+│   ├── instagram.js      ← Meta Graph API (+ metrics, recent posts, followers)
 │   ├── tiktok.js         ← TikTok Content Posting API v2
-│   ├── facebook.js       ← Meta Graph API v19 (Pages) (+ getMetrics)
-│   ├── threads.js        ← Threads API (graph.threads.net) (+ getMetrics)
+│   ├── facebook.js       ← Meta Graph API, Pages (+ metrics, recent posts, followers)
+│   ├── threads.js        ← Threads API (graph.threads.com) (+ metrics, recent posts, followers)
+│   ├── linkedin.js       ← LinkedIn Posts API, personal profile
 │   └── bluesky.js        ← AT Protocol (bsky.social)
 ├── lib/                  ← shared capability modules (added Beta-Prep)
 │   ├── dispatch.js       ← single publish dispatcher (index + scheduler); audit hook
@@ -22,14 +23,17 @@ honk-server/              ← stdio MCP server (Node.js ESM)
 │   ├── validate.js       ← validate(platform, content) → {ok, errors, warnings}
 │   ├── adapt.js          ← deterministic cross-platform content fitting
 │   ├── config.js         ← credential-presence report (never returns values)
-│   ├── schedule.js       ← scheduled_at ISO normalization (timezone required)
+│   ├── schedule.js       ← strict ISO dates for scheduled_at
+│   ├── db.js             ← SQLite store (honk.db), transactions, one-time JSON import
+│   ├── resolve-account.js ← the one answer to "which account is this?"
+│   ├── posts.js / sync.js ← what was published; followers + posts + metrics from the platforms
+│   ├── graph.js / errors.js / tokens.js ← Graph client, unknown/partial outcomes, token renewal
 │   ├── audit.js          ← append-only JSONL publish trail
-│   ├── ratelimit.js      ← observed-429 tally (heuristic, unverified)
-│   ├── analytics.js      ← metric snapshot store + fetch router (unverified)
+│   ├── ratelimit.js      ← observed-429 tally (heuristic)
+│   ├── analytics.js      ← metric snapshots + fetch router
 │   └── env.js / hash.js / paths.js
 ├── queue/
-│   └── store.js          ← file-backed JSON queue (upgrades to SQLite later)
-├── data/                 ← runtime state (audit.log, ratelimit/analytics json); gitignored
+│   └── store.js          ← content queue: claim → send → finish
 └── test/                 ← node:test unit suites + smoke.mjs (real-server MCP test)
 
 # ── single origin: hand-authored sources (edit here) ─────────────────────
@@ -42,8 +46,8 @@ honk-server/lib/{tools,specs,config}.js + package.json  ← machine facts (see a
 # ── generated: DO NOT EDIT — run `npm run build` ─────────────────────────
 TOOLS.md                  ← tool catalog
 .claude-plugin/plugin.json ← plugin manifest (version ← honk-server/package.json)
-skills/<name>/SKILL.md    ← 13 Claude Code skills (tokens resolved)
-.mcp.json                 ← Claude Code plugin MCP declaration (${CLAUDE_PLUGIN_ROOT})
+skills/<name>/SKILL.md    ← Claude Code skills (tokens resolved)
+.mcp.json                 ← project-scope MCP declaration (the plugin's is in .claude-plugin/plugin.json)
 agent/CONTEXT.md          ← tool table injected between <!-- gen:tools --> markers
 agent/SKILLS.md           ← agent skill triggers
 agent/mcp-config.json     ← machine-local absolute path; built, NOT --check'd (see below)
@@ -71,17 +75,27 @@ Each platform lives in one file with named exports matching their semantic actio
 ### Agent-first content intelligence
 `content_adapt` does only the deterministic residue (counting, grapheme-aware truncation, thread-splitting). The creative rewrite (tone, hashtags, per-channel voice) stays with the calling agent. Similarly, `scheduled_at` is normalized to absolute UTC rather than parsed from natural language — the agent already knows the current time. A timezone-less timestamp is accepted as server-local (correct for the local single-user server) but warned, since it would be ambiguous once hosted/multi-tenant.
 
-### Unverified scaffolds, clearly marked
-`lib/analytics.js` + adapter `getMetrics` and `lib/ratelimit.js` depend on live API behavior that has not been exercised. They are built (store, routing, tools) but labeled unverified in code and docs; the automatic backoff queue is intentionally not built yet.
+### Unverified channels, clearly marked
+Instagram and Facebook: reading is verified against the live APIs; publishing worked live before the INIT-021 rewrite and has not been repeated since. Threads and LinkedIn are built from the official docs and tested against stubs; their tools say so until a real post has been checked.
 
-### File-backed queue
-`queue/store.js` uses a `queue.json` file in the same directory. Simple, portable, zero dependencies. Upgrade path: swap `store.js` for a SQLite-backed version in Phase 1; the interface is stable.
+### A post goes out at most once (INIT-021)
+There is no un-publish, so sending is built around that:
+- **Claim before sending.** `queue.claim()` is one conditional `UPDATE`. Of any number of schedulers and tool calls exactly one gets the item, and it gets the item as it is at that moment.
+- **Three outcomes, not two.** The one request that makes a post live goes through `commitFetch()`. If it times out, drops or returns 5xx, the result is `unknown`, not `failed`: Honk first looks for the post on the platform, and otherwise holds the item for a person. Only failures that prove nothing was published may be retried.
+- **After the post is live, nothing may turn it into an error.** History, metrics and asset bookkeeping are best-effort and reported as warnings.
+- **Late posts are held.** More than `HONK_MAX_LATENESS_MIN` (120) past its time, an item becomes `missed` instead of being sent, so a machine that was off never floods the feed.
+
+### One account per publish (INIT-021)
+Content, policy and credentials always come from the same account (`lib/resolve-account.ts`). Reading tools default to the active brand; publishing without `account` is refused while a non-default brand is active. Earlier, policy came from the active brand and credentials from the default account.
+
+### No conclusions from noise (INIT-021)
+`analytics_performance` scores an explicit list of interactions, never counts our own comments, and withholds template comparisons below 4 posts per template and a median reach of 100. Below that reach it says that the problem is distribution.
 
 ### Credentials
-All secrets are env vars. The MCP server reads `process.env.*` at call time. Never stored in queue items or passed through tools. Claude Desktop injects them via the `env` block in `claude_desktop_config.json`.
+All secrets are env vars. The MCP server reads `process.env.*` at call time. Never stored in queue items or passed through tools. Every surface loads them from `~/.claude/honk.env`. The exception is a renewed Threads token, which is kept in `honk.db`; the user's env file is never rewritten.
 
 ### Tool surface
-23 tools (Beta-Prep): 8 publishing/status + 5 content-intelligence (`content_validate`, `content_adapt`, `config_doctor`, `audit_log`, `schedule_check`) + 5 queue + 3 observability (`rate_limits`, `analytics_fetch`, `analytics_report`) + 2 media. The queue is intentionally decoupled from publishing — agents can queue and validate without credentials and dispatch when ready.
+The current list is generated into `TOOLS.md`. The queue is decoupled from publishing: agents can queue and validate without credentials and dispatch when ready.
 
 ### Single origin + generated distribution (BUILD-001)
 The runtime already had one origin (one dispatcher, one specs file). The *distribution surface* did not — the same tool names, limits, credential keys, and version were re-typed by hand into ~11 files and drifted (MCP configs in three divergent shapes, limit values copied not referenced, the version string disagreeing across three files). BUILD-001 gives every fact **one home** and *generates* everything downstream.
@@ -142,9 +156,9 @@ Sources: [Use plugins in Claude](https://support.claude.com/en/articles/13837440
 │ dispatch chokepoint · validate+policy gate · queue ·      │
 │ brand resolution · analytics/followups · audit            │
 ├─ Channel SPI (adapters/) ─────────────────────────────────┤
-│ social (6 today) · blog/CMS · newsletter · … (H2)         │
+│ social (7 today) · blog/CMS · newsletter · … (H2)         │
 ├─ State (~/.honk) ─────────────────────────────────────────┤
-│ JSON stores (today) → node:sqlite (trigger below)         │
+│ node:sqlite (honk.db) · brand.json · audit.log            │
 └───────────────────────────────────────────────────────────┘
 ```
 
@@ -168,16 +182,15 @@ A blog post to Ghost and a tweet are then the same pipeline: draft → validate(
 policy gate → publish → audit → follow-up. Newsletter/CMS channels add long-form `content`
 shapes to specs, not new machinery.
 
-### Storage evolution — trigger, not date
+### Storage — SQLite (adopted in INIT-021)
 
-Stay on JSON stores (now atomic + corrupt-backed, INIT-006) **until** any of:
-(a) INDIV-007 needs analytics joins over accrued history, (b) the H1 UI needs
-queries/pagination, (c) a store regularly exceeds ~1k items. Then adopt **`node:sqlite`**
-(built into Node ≥ 22.5): zero new runtime dependencies (preserves the 2-dep rule), one file
-db in `~/.honk/`, migration = one-time JSON import keeping the store interfaces
-(`queue/store.ts` etc.) stable. **Decision recorded:** engines bump to ≥ 22 LTS is the cost;
-accept it at H1, not before. Store files gain a `schema_version` field in H0 to make any
-future migration detectable.
+Earlier plan: stay on JSON files until a UI or analytics joins needed more. The trigger turned
+out to be correctness: the server and the scheduler are separate processes, and in a stress test
+whole-file saves lost 145 of 347 acknowledged queue writes. `node:sqlite` adds no dependency and
+costs a minimum of Node 22.13. Tables hold what is queried or claimed (queue, posts, snapshots,
+followups); small registries are JSON documents changed inside a transaction. `brand.json` stays a
+plain file the user owns (INDIV-006) and `audit.log` stays append-only text. A corrupt legacy file
+stops the import with an explanation; it never starts empty.
 
 ### Transport evolution — hosted MCP (H2)
 

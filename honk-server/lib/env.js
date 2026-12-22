@@ -25,3 +25,9 @@ export function discoverAccounts(key) {
         .map(k => k.slice(0, -suffix.length).toLowerCase())
         .sort();
 }
+// Say which credential is missing before calling an API with "undefined" in it.
+export function requireCredentials(label, keys, account = '') {
+    const missing = keys.filter(k => !env(k, account)).map(k => account ? `${account.toUpperCase()}__${k}` : k);
+    if (missing.length)
+        throw new Error(`${label} is not connected for the ${account ? `"${account}"` : 'default'} account. Missing: ${missing.join(', ')}. Add them to ~/.claude/honk.env and restart Honk.`);
+}

@@ -8,7 +8,7 @@ description: >
   engagement principles, layered copy structure, accessible sourcing, and hashtag
   intent that apply to every post on top of the brand voice.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   mcp_server: honk
 ---
 
@@ -28,6 +28,13 @@ stop, a payoff for stopping, and — if it's fact-bearing — a way to reach the
 
 Apply these to every post, across post types:
 
+- **Bring something of your own.** The most important rule here. Restating a news item
+  or a public statistic gives nobody a reason to follow this account rather than the
+  source, and platforms say they favor original content over repeated content. Every post needs at least one
+  thing only this author has: a result from their own work, an opinion they will
+  defend, a mistake, a test they ran, or a specific disagreement. If the brief has
+  none, **ask the user for it**. Don't fill the gap with a statistic, and never invent
+  an experience.
 - **One idea per post.** A post that says one thing sharply beats one that says three
   things vaguely. A second idea is a second post.
 - **Specific beats vague — always.** A number, a named outcome, a concrete detail
@@ -73,6 +80,7 @@ those two are non-negotiable. "Fact, fact, fact, #hashtag" is not a structure.
 (Fill `[verified %]` with a real, source-traced number — never an invented one. See §3.)
 
 **By format:**
+- **LinkedIn:** a first-person hook in two lines, short paragraphs, one honest question.
 - **Single text post (X / Threads / Bluesky):** hook, one-line payoff, CTA. The limit forces tightness.
 - **Caption (IG / FB):** hook in the visible preview, payoff in the body, CTA at the end; source via `first_comment`.
 - **Carousel (IG):** the structure spreads across slides — see §5.
@@ -94,9 +102,10 @@ Reuse the channel each platform actually supports (no new plumbing):
   hook clean). Tag it with `link_tag` for attribution.
 - **Instagram** — captions aren't clickable; put the source in `first_comment` ("Source:
   <name> — link in profile") or credit it on the image. A bare URL in the caption won't click.
+- **LinkedIn** — `link_url` for a card, or the source in `first_comment`.
 - **Facebook** — a link in the caption with a line of context, or in `first_comment`.
 - **On-image** — for a stat-driven graphic, put a small source line on the image itself
-  (via `media_compose` `subtext` / footer) so the claim and its origin travel together.
+  (`media_compose` `source`) so the claim and its origin travel together.
 
 Rule of thumb: **if the post makes a factual claim and a reader couldn't find where it came
 from without asking you, it's not done.**
@@ -117,7 +126,7 @@ match the specific post**, not pulled wholesale from a stored rotation.
   (reply to this question, save this framework, read this source) — don't paste a generic
   line from a list. A fixed CTA in the kit (a legal or brand sign-off) is the exception,
   not the default.
-- **Counts live in the platform skills** (X: 0–2; IG: 3–8; …) — pull the count from there;
+- **Counts live in the platform skills** (X: 0–2; IG: 3–5; Threads: one topic; …) — pull the count from there;
   don't invent one here.
 - Keep tags out of a clean caption with `first_comment` (IG/FB) when the post reads better without them inline.
 
@@ -133,9 +142,8 @@ A carousel is a narrative, not a photo dump. Structure the arc:
   source) plus any source credit.
 
 Carousels are strong **save/share** drivers — make slide 1 promise something worth saving.
-Render slides with the `output-manager` skill (one `media_compose` template per slide,
-`image_urls[]` to publish), and keep one visual system across slides (same bg/accent/handle,
-all from the brand kit).
+Render them with the `output-manager` skill: one `media_compose` call with `slides`, a
+different template for each kind of slide, one brand look throughout.
 
 ### 6. Image-text coherence (when a visual is attached)
 

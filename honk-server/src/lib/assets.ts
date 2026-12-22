@@ -7,8 +7,8 @@
 // makes DAMs miserable, so it ships with the seed.
 //
 // Design:
-// - Versioned tracking store (INIT-008 contract): assets.json as
-//   { schema_version, items } via readVersioned/writeVersionedAtomic.
+// - Stored as one document in honk.db; every mutation runs inside tx() so two
+//   processes can't overwrite each other's changes (INIT-021).
 // - Dedupe by CONTENT HASH at register time (hash.ts pattern): re-uploading
 //   identical bytes under a new URL extends the existing asset's url list
 //   instead of minting a duplicate. URL is the fallback key when no hash is
@@ -20,10 +20,7 @@
 //   vs the incumbents — Bynder-class gating without the ceremony).
 
 import { createHash } from 'crypto';
-import { dataFile } from './paths.js';
-import { readVersioned, writeVersionedAtomic } from './jsonstore.js';
-
-const STORE = () => dataFile('assets.json');
+import { readDoc, tx, writeDoc } from './db.js';
 
 export interface AssetUsage {
   platform: string;
@@ -57,11 +54,11 @@ export interface Asset {
 }
 
 function load(): Asset[] {
-  return readVersioned<Asset[]>(STORE(), []);
+  return readDoc<Asset[]>('assets', []);
 }
 
 function save(items: Asset[]): void {
-  writeVersionedAtomic(STORE(), items);
+  writeDoc('assets', items);
 }
 
 export function hashBuffer(buf: Buffer): string {
@@ -90,6 +87,10 @@ export interface RegisterInput {
 // Register (or dedupe onto) an asset. Dedupe key: content hash when given,
 // exact URL otherwise. Returns the asset and whether it was deduped.
 export function register(input: RegisterInput): { asset: Asset; deduped: boolean } {
+  return tx(() => registerInTx(input));
+}
+
+function registerInTx(input: RegisterInput): { asset: Asset; deduped: boolean } {
   if (!input.url) throw new Error('asset register needs a url');
   const items = load();
 
@@ -167,6 +168,10 @@ export function find(ref: string): Asset | null {
   return items.find(a => a.id === ref || a.hash === ref || a.urls.includes(ref)) ?? null;
 }
 
+export function findAll(urls: string[]): Asset[] {
+  return urls.length ? load().filter(a => urls.some(u => a.urls.includes(u))) : [];
+}
+
 export interface UpdateInput {
   rights_note?: string;
   rights_expires_at?: string;
@@ -175,6 +180,10 @@ export interface UpdateInput {
 }
 
 export function update(ref: string, changes: UpdateInput): Asset {
+  return tx(() => updateInTx(ref, changes));
+}
+
+function updateInTx(ref: string, changes: UpdateInput): Asset {
   const items = load();
   const a = items.find(x => x.id === ref || x.hash === ref || x.urls.includes(ref));
   if (!a) throw new Error(`No asset matches '${ref}' (id, hash, or URL).`);
@@ -206,6 +215,10 @@ export function extractMediaUrls(content: Record<string, unknown>): string[] {
 // Returns how many assets matched (0 is fine — unregistered media is legal).
 export function recordUsage(urls: string[], usage: AssetUsage): number {
   if (!urls.length) return 0;
+  return tx(() => recordUsageInTx(urls, usage));
+}
+
+function recordUsageInTx(urls: string[], usage: AssetUsage): number {
   const items = load();
   let hits = 0;
   for (const a of items) {

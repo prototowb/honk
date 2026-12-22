@@ -15,9 +15,9 @@ Use `{{tool:instagram_post}}` from the `honk` MCP server.
 ### Craft a strong post (Instagram-native)
 
 - **The first 125 chars are the visible preview** (before "...more") — put the hook there.
-- **Hashtags: 3–8 relevant tags** — either at the end of the caption or kept out of it via `first_comment` (see below). Mix reach + niche; avoid banned/overused tags.
+- **Hashtags: 3–5 specific tags** (Instagram now limits posts to 5) — either at the end of the caption or kept out of it via `first_comment` (see below). Mix reach + niche; avoid banned/overused tags.
 - **Caption voice carries it** — a story, POV, or specific claim beats a flat description.
-- **Carousels: structure the arc.** Slide 1 = the promise (a hook + a clear promise of the payoff — it earns the swipe); middle slides = one beat each, in sequence; final slide = CTA + source credit. One idea per slide — add a slide rather than crowd one. Strong save/share driver. Pass `image_urls` (2–10) for a carousel, `image_url` for a single image; see `content-craft` §5 and the `output-manager` skill for the slide-by-slide render.
+- **Carousels: structure the arc.** Slide 1 = the promise (a hook + a clear promise of the payoff — it earns the swipe); middle slides = one beat each, in sequence; final slide = CTA + source credit. One idea per slide — add a slide rather than crowd one. Strong save/share driver. Pass `image_urls` (2–20) for a carousel, `image_url` for a single image; see `content-craft` §5 and the `output-manager` skill for the slide-by-slide render.
 
 > Weak: "Excited to share our journey and what we've learned along the way!" → Strong: "We almost shut down in month 3. Swipe for the email that saved us →"
 
@@ -79,4 +79,5 @@ Confirm: platform, media ID, note it'll appear in the feed. Update queue status 
 
 - `190` — Invalid/expired token. User must refresh their Instagram access token.
 - `368` — Account temporarily blocked. Wait and retry.
-- `9007` — Daily limit reached (25 posts/day).
+- `9004` — Instagram couldn't download the image. Honk already retried; check that the URL is public and the file is a JPEG.
+- `9007` — The media wasn't processed in time. Nothing was published; send it again.

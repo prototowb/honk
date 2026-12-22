@@ -134,7 +134,7 @@ GitHub Release published 2026-07-29 (this project's first real git tag). H1 is o
 ### H2 — Channel expansion + reach (entry: workflow library shipped; creds available)
 **Goal: "social publishing tool" → "publishes everywhere the brand publishes."**
 - Channel SPI generalization (adapters declare capabilities; see PROJECT_ARCHITECTURE) —
-  then: **Mastodon** (ALPHA-017), **LinkedIn** (ALPHA-018), **blog/CMS channels** (Ghost,
+  then: **Mastodon** (ALPHA-017), **LinkedIn** (built in INIT-023, not yet live-verified), **blog/CMS channels** (Ghost,
   WordPress, headless e.g. Sanity), **newsletter** (Buttondown/Mailchimp-class)
 - **Asset registry v1** (DAM seed) — **✅ shipped early (INIT-013, 2026-07-06)**: every
   `media_upload`/`media_compose` output recorded (id, provider URL(s), hash-deduped,
@@ -158,7 +158,8 @@ GitHub Release published 2026-07-29 (this project's first real git tag). H1 is o
 
 ## Feature Inventory (by pillar)
 
-**Existing (35 tools · 16 skills · 5 templates)** — Publish: 7 publish + tiktok-status, 5
+**Existing (37 tools · 17 skills · 11 templates)** — Publish: 8 publish (LinkedIn added in
+INIT-023) + tiktok-status, 5
 queue (drafts, sponsored persistence), scheduler + dispatch chokepoint (audit, policy gate,
 follow-up scheduling), content_validate/adapt/**check** (aggregated pre-publish report +
 CTA-presence note, INIT-009/016), schedule_check, best_time, duplicate_check, link_tag,
@@ -166,19 +167,19 @@ alt-text + first-comment, dry_run everywhere. Brand OS: brand_voice (get/set/lis
 platform/audience resolution), brand_schema + guided brand-setup, policy block, visual kit +
 media_compose/media_upload, account_info (seed_brand_kit), **account registry** (INIT-014) +
 **asset registry / DAM seed** (`asset_list`/`asset_update`, INIT-013). Intelligence:
-analytics_fetch/report + auto-follow-ups, **analytics_performance** (template↔post
-performance rollup, INIT-016), rate_limits, audit_log, config_doctor. Delegation: 16 skills
+analytics_sync (followers, recent posts, metrics; INIT-021), analytics_fetch/report + auto-follow-ups, **analytics_performance** (template↔post
+performance rollup, INIT-016), rate_limits, audit_log, config_doctor. Delegation: 17 skills
 incl. content-craft (+image-text coherence, INIT-017), **swipe-file** (technique research,
 INIT-017), pipeline-orchestrator, guided mode + brief_schema + `workflow_list`
 (workflow library v1, INIT-008).
 
 **Planned (ticketed):** INDIV-007 · BETA-011 · ALPHA-016 delete (scope-gated) ·
-ALPHA-017/018 · INBOX-001. (BETA-013 **descoped** 2026-07-06; npm publish **descoped**
+ALPHA-017 · INBOX-001. (BETA-013 **descoped** 2026-07-06; npm publish **descoped**
 2026-07-27 — see PROJECT_STATUS *Descoped*.)
 
 **Proposed (this revision — newly placed above):** workflow library v1 (H1, **shipped
 INIT-008**) · account registry (H1, **shipped INIT-014**) · store versioning (H0, **shipped
-INIT-008**) · SQLite-via-node:sqlite decision (H1, not yet needed) · asset
+INIT-008**) · SQLite via node:sqlite (H1, **shipped INIT-021**) · asset
 registry / DAM seed (**shipped early, INIT-013**) · blog + newsletter channels (H2) · campaigns (H2) · content
 recycling (H2) · remote MCP hosting (H2) · brand-portal export (H3) · approval workflows +
 vault + teams (H3) · A/B variants (H3) · guardian review posture — doctrine in

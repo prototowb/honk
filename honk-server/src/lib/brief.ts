@@ -35,7 +35,7 @@ export const BRIEF_FIELDS: BriefField[] = [
   },
   {
     key: 'platforms', label: 'Platforms', type: 'multiselect', required: true,
-    options: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky', 'decide-for-me'],
+    options: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'linkedin', 'bluesky', 'decide-for-me'],
     help: 'Where it publishes. "decide-for-me" lets the pipeline pick best-fit platforms.',
     brandKitPath: null,
   },

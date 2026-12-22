@@ -1,19 +1,20 @@
+import { PLATFORMS } from './specs.js';
 const DRY_RUN_PROP = { type: 'boolean', description: 'If true, validate and preview the post without publishing. Records a dry_run audit entry.' };
-// 1.0 definition §1 (PROJECT_SPECIFICATIONS): channels without live verification are honestly
-// flagged in the tool description itself. Threads/TikTok/Bluesky creds + X publish (402) are
-// descoped indefinitely (INIT-012) — flag stays until a real publish is verified.
+// Channels without a verified live publish say so in the tool description.
 const LIVE_UNVERIFIED = ' [Experimental: never verified against the live API — no credentials available. Adapter is unit/smoke-tested only.]';
+const ACCOUNT_PROP = { type: 'string', description: 'Brand account to publish as; sets both the credentials and the brand policy. Required while a non-default brand is active. Use "default" for the default account.' };
+const READ_ACCOUNT_PROP = { type: 'string', description: 'Brand account. Omit for the active brand; "default" for the default account.' };
 const SPONSORED_PROP = { type: 'boolean', description: 'Mark this as a sponsored/paid post. Enforces the brand kit\'s required sponsored disclosures (policy.disclosures.sponsored) — a missing one blocks publishing.' };
 export const TOOLS = [
     // ── X (Twitter) ──────────────────────────────────────────────────────────
     {
         name: 'x_post_tweet',
-        description: 'Post a single tweet to X (Twitter). Max 280 characters.' + LIVE_UNVERIFIED,
+        description: 'Post a single tweet to X (Twitter). Max 280 characters (a link counts as 23, emoji as 2). Text only.' + LIVE_UNVERIFIED,
         inputSchema: {
             type: 'object',
             properties: {
                 text: { type: 'string', description: 'Tweet text (max 280 chars)' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -27,7 +28,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
                 tweets: { type: 'array', items: { type: 'string' }, description: 'Ordered array of tweet texts' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -37,17 +38,17 @@ export const TOOLS = [
     // ── Instagram ─────────────────────────────────────────────────────────────
     {
         name: 'instagram_post',
-        description: 'Post to Instagram. Provide image_url for a single image, OR image_urls (2–10 public URLs) for a carousel. Requires publicly accessible image URL(s).',
+        description: 'Post to Instagram. Provide image_url for a single image, OR image_urls (2–20 public URLs) for a carousel. Requires publicly accessible image URL(s).',
         inputSchema: {
             type: 'object',
             properties: {
                 image_url: { type: 'string', description: 'Public image URL (single-image post)' },
-                image_urls: { type: 'array', items: { type: 'string' }, description: 'Ordered 2–10 public image URLs (carousel post). Use instead of image_url.' },
+                image_urls: { type: 'array', items: { type: 'string' }, description: 'Ordered 2–20 public image URLs (carousel post). Use instead of image_url.' },
                 caption: { type: 'string', description: 'Caption text including hashtags' },
                 alt_text: { type: 'string', description: 'Accessibility alt text for a single-image post (describe the image for screen readers).' },
                 alt_texts: { type: 'array', items: { type: 'string' }, description: 'Per-slide alt text for a carousel — one entry per image_urls item, in order.' },
                 first_comment: { type: 'string', description: 'Text posted as the first comment right after publishing (e.g. hashtags or a link kept out of the caption). Best-effort — if it fails, the post stays live.' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -68,7 +69,7 @@ export const TOOLS = [
                     description: 'Visibility. Defaults to SELF_ONLY (required for unaudited apps).',
                     enum: ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'],
                 },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -90,15 +91,18 @@ export const TOOLS = [
     // ── Facebook ──────────────────────────────────────────────────────────────
     {
         name: 'facebook_post',
-        description: 'Post to a Facebook Page feed. Optionally attach a public image URL to post as a photo.',
+        description: 'Post to a Facebook Page feed. Add one image, several images (image_urls), or a link preview (link_url).',
         inputSchema: {
             type: 'object',
             properties: {
                 message: { type: 'string', description: 'Post text / photo caption' },
                 image_url: { type: 'string', description: 'Optional public image URL' },
-                alt_text: { type: 'string', description: 'Accessibility alt text for the attached photo (only applies when image_url is set).' },
+                image_urls: { type: 'array', items: { type: 'string' }, description: '2–10 public image URLs for a multi-photo post. Use instead of image_url.' },
+                link_url: { type: 'string', description: 'Link to show as a preview card. Not together with images.' },
+                alt_text: { type: 'string', description: 'Alt text for image_url.' },
+                alt_texts: { type: 'array', items: { type: 'string' }, description: 'One alt text per image_urls item, in order.' },
                 first_comment: { type: 'string', description: 'Text posted as the first comment right after publishing. Best-effort — if it fails, the post stays live.' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -108,14 +112,42 @@ export const TOOLS = [
     // ── Threads ───────────────────────────────────────────────────────────────
     {
         name: 'threads_post',
-        description: 'Post text (optionally with an image) to Threads.' + LIVE_UNVERIFIED,
+        description: 'Post to Threads: text, one image, a 2–20 image carousel, or a link card.' + LIVE_UNVERIFIED,
         inputSchema: {
             type: 'object',
             properties: {
-                text: { type: 'string', description: 'Post text (max 500 chars)' },
-                image_url: { type: 'string', description: 'Optional public image URL' },
-                alt_text: { type: 'string', description: 'Accessibility alt text for the attached image (only applies when image_url is set).' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                text: { type: 'string', description: 'Post text (max 500 characters; emoji count as several)' },
+                topic_tag: { type: 'string', description: 'One topic (1–50 characters, no "." or "&"). Threads shows the post to people following that topic.' },
+                image_url: { type: 'string', description: 'Optional public image URL (JPEG or PNG)' },
+                image_urls: { type: 'array', items: { type: 'string' }, description: '2–20 public image URLs for a carousel. Use instead of image_url.' },
+                alt_text: { type: 'string', description: 'Alt text for image_url.' },
+                alt_texts: { type: 'array', items: { type: 'string' }, description: 'One alt text per image_urls item, in order.' },
+                link_url: { type: 'string', description: 'Link to show as a preview card. Text posts only.' },
+                reply_to_id: { type: 'string', description: 'Threads post ID to reply to, e.g. to continue your own thread.' },
+                reply_control: { type: 'string', description: 'Who can reply. Default everyone.', enum: ['everyone', 'accounts_you_follow', 'mentioned_only', 'parent_post_author_only', 'followers_only'] },
+                account: ACCOUNT_PROP,
+                dry_run: DRY_RUN_PROP,
+                sponsored: SPONSORED_PROP,
+            },
+            required: ['text'],
+        },
+    },
+    // ── LinkedIn ──────────────────────────────────────────────────────────────
+    {
+        name: 'linkedin_post',
+        description: 'Post to your personal LinkedIn profile: text, one image, 2–20 images, or a link card. LinkedIn offers no metrics for personal posts without special approval.' + LIVE_UNVERIFIED,
+        inputSchema: {
+            type: 'object',
+            properties: {
+                text: { type: 'string', description: 'Post text (max 3000 characters). Hashtags work; formatting characters are escaped for you.' },
+                image_url: { type: 'string', description: 'Optional public image URL (JPEG, PNG or GIF)' },
+                image_urls: { type: 'array', items: { type: 'string' }, description: '2–20 public image URLs. Use instead of image_url.' },
+                alt_text: { type: 'string', description: 'Alt text for image_url.' },
+                alt_texts: { type: 'array', items: { type: 'string' }, description: 'One alt text per image_urls item, in order.' },
+                link_url: { type: 'string', description: 'Link to show as a card. Not together with images.' },
+                link_title: { type: 'string', description: 'Card title. LinkedIn does not read it from the page.' },
+                first_comment: { type: 'string', description: 'Posted as the first comment right after publishing. Best-effort.' },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -130,7 +162,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
                 text: { type: 'string', description: 'Post text (max 300 graphemes)' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                account: ACCOUNT_PROP,
                 dry_run: DRY_RUN_PROP,
                 sponsored: SPONSORED_PROP,
             },
@@ -144,9 +176,9 @@ export const TOOLS = [
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Target platform', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'Target platform', enum: PLATFORMS },
                 content: { type: 'object', description: 'Platform-specific content fields (same shape as the posting tools)' },
-                account: { type: 'string', description: "Named account whose brand-kit policy to check against (e.g. 'brand'). Omit for the default account." },
+                account: READ_ACCOUNT_PROP,
                 sponsored: SPONSORED_PROP,
             },
             required: ['platform', 'content'],
@@ -158,9 +190,9 @@ export const TOOLS = [
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Target platform', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'Target platform', enum: PLATFORMS },
                 content: { type: 'object', description: 'Platform-specific content fields (same shape as the posting tools)' },
-                account: { type: 'string', description: "Named account whose brand-kit policy to check against. Omit to fall back to the ACTIVE brand account (policy only — publishing stays explicit)." },
+                account: READ_ACCOUNT_PROP,
                 sponsored: SPONSORED_PROP,
                 scheduled_at: { type: 'string', description: 'Optional intended publish time (ISO 8601) — adds timezone/past-time sanity warnings.' },
                 within_hours: { type: 'number', description: 'Duplicate-guard window in hours (default 168 = 7 days).' },
@@ -175,7 +207,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
                 text: { type: 'string', description: 'Source text to adapt' },
-                platforms: { type: 'array', items: { type: 'string', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] }, description: 'Target platforms. Omit for all six.' },
+                platforms: { type: 'array', items: { type: 'string', enum: PLATFORMS }, description: 'Target platforms. Omit for all.' },
             },
             required: ['text'],
         },
@@ -187,13 +219,13 @@ export const TOOLS = [
     },
     {
         name: 'account_info',
-        description: "Fetch the connected account profile (handle, display name, avatar URL) for a platform. Read-only — confirms which account is wired up and supplies branding assets. Supported: instagram, facebook (Graph API). Pass seed_brand_kit:true to merge the fetched handle + avatar URL into the active brand account's visual block.",
+        description: "Fetch the connected account profile (handle, display name, avatar URL) for a platform. Read-only — confirms which account is wired up and supplies branding assets. Also the quickest test that credentials work. Pass seed_brand_kit:true to merge the fetched handle + avatar URL into that same account's brand kit.",
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Platform to query', enum: ['instagram', 'facebook'] },
-                account: { type: 'string', description: "Named account (e.g. 'brand'). Omit for the default account." },
-                seed_brand_kit: { type: 'boolean', description: "If true, fetch the profile picture, re-upload it to your configured image provider (imgbb/Cloudinary) for a permanent URL, then merge handle + icon_url into the active brand account's visual block. Falls back to the raw API URL if no provider is configured. logo_url is not touched — set it explicitly via brand_voice." },
+                platform: { type: 'string', description: 'Platform to query', enum: ['instagram', 'facebook', 'threads', 'linkedin'] },
+                account: READ_ACCOUNT_PROP,
+                seed_brand_kit: { type: 'boolean', description: "If true, fetch the profile picture, re-upload it to your configured image provider (imgbb/Cloudinary) for a permanent URL, then merge handle + icon_url into that account's visual block. Falls back to the raw API URL if no provider is configured. logo_url is not touched — set it explicitly via brand_voice." },
             },
             required: ['platform'],
         },
@@ -209,7 +241,7 @@ export const TOOLS = [
                 replace: { type: 'boolean', description: 'For action:set — overwrite the whole profile instead of deep-merging.' },
                 account: { type: 'string', description: "Named account (e.g. 'brand'). For set/clear/clone it is the explicit target (omit = default). For use it is the account to activate (omit = reset to default). For get/brand_schema, omit to use the ACTIVE account (set via action:\"use\"), else the default." },
                 to: { type: 'string', description: 'For action:clone — the new account key to copy the profile into (must not already have a profile). The source is `account` (omit = default).' },
-                platform: { type: 'string', description: 'For action:get — resolve the effective voice for this platform (base merged with profile.platforms overrides), marking which fields each layer changed. Combine with audience. Omit to get the raw full profile.', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'For action:get — resolve the effective voice for this platform (base merged with profile.platforms overrides), marking which fields each layer changed. Combine with audience. Omit to get the raw full profile.', enum: PLATFORMS },
                 audience: { type: 'string', description: 'For action:get — resolve a named audience segment (from profile.audiences) over the base voice; combine with platform (precedence base ▸ audience ▸ platform). A name with no matching segment falls back to the base and is flagged. Omit for no audience layer.' },
             },
         },
@@ -223,7 +255,7 @@ export const TOOLS = [
                 url: { type: 'string', description: 'The URL to tag.' },
                 params: { type: 'object', description: 'Query params to add/override, e.g. { utm_campaign: "launch", utm_medium: "social" }. Merged over the brand kit defaults.' },
                 platform: { type: 'string', description: 'Optional — substituted wherever a param value contains the literal {platform} (e.g. a utm_source default of "{platform}").' },
-                account: { type: 'string', description: "Named account whose brand-kit UTM defaults to use (e.g. 'brand'). Omit for the default." },
+                account: READ_ACCOUNT_PROP,
             },
             required: ['url'],
         },
@@ -234,8 +266,9 @@ export const TOOLS = [
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Target platform', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'Target platform', enum: PLATFORMS },
                 content: { type: 'object', description: 'Platform-specific content fields (same shape as the posting tool)' },
+                account: READ_ACCOUNT_PROP,
                 within_hours: { type: 'number', description: 'Lookback window in hours. Default 168 (7 days).' },
             },
             required: ['platform', 'content'],
@@ -243,13 +276,12 @@ export const TOOLS = [
     },
     {
         name: 'best_time',
-        description: 'Suggest the best times to post on a platform, ranked, in audience-local time with a short rationale per window. Credential-free. Uses research-backed engagement windows as a baseline and will blend in the account\'s own analytics history once enough accrues. Schedule a suggestion via queue_add with an explicit timezone offset.',
+        description: 'Suggest the best times to post on a platform, ranked, in audience-local time. These are general industry windows, not this account\'s own data. Schedule a suggestion via queue_add with an explicit timezone offset.',
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Target platform', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'Target platform', enum: PLATFORMS },
                 count: { type: 'number', description: 'How many ranked windows to return. Default 3.' },
-                account: { type: 'string', description: "Named account (e.g. 'brand'). Omit for the default. Reserved for own-history refinement; does not change the baseline yet." },
             },
             required: ['platform'],
         },
@@ -291,7 +323,7 @@ export const TOOLS = [
             type: 'object',
             properties: {
                 platform: { type: 'string', description: 'Filter by platform' },
-                status: { type: 'string', description: 'Filter by status', enum: ['published', 'failed', 'dry_run'] },
+                status: { type: 'string', description: 'Filter by status', enum: ['published', 'failed', 'unknown', 'dry_run'] },
                 source: { type: 'string', description: 'Filter by source', enum: ['direct', 'queue', 'scheduler'] },
                 limit: { type: 'number', description: 'Max entries to return (most recent first). Default 50.' },
             },
@@ -316,15 +348,27 @@ export const TOOLS = [
     },
     {
         name: 'analytics_fetch',
-        description: 'Fetch engagement metrics for a published post and store a timestamped snapshot. Supported: instagram, facebook, threads (Graph insights). Requires the platform post/media ID. NOTE: unverified against live APIs pending credential testing.',
+        description: 'Fetch engagement metrics for a published post and store a timestamped snapshot. Supported: instagram, facebook, threads. Requires the platform post/media ID; to refresh everything at once use analytics_sync.',
         inputSchema: {
             type: 'object',
             properties: {
                 platform: { type: 'string', description: 'Platform the post was published to', enum: ['instagram', 'facebook', 'threads'] },
                 post_id: { type: 'string', description: 'Platform post/media ID returned at publish time' },
-                account: { type: 'string', description: "Named account (e.g. 'brand'). Must match the publishing account." },
+                account: READ_ACCOUNT_PROP,
             },
             required: ['platform', 'post_id'],
+        },
+    },
+    {
+        name: 'analytics_sync',
+        description: 'Refresh everything from the platforms: follower counts, the list of recent posts (including ones not made with Honk), and current metrics for each. Read-only on the platforms. Run this before answering "how are we doing", then read analytics_performance.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                platform: { type: 'string', description: 'Only this platform. Omit for all connected ones.', enum: ['instagram', 'facebook', 'threads'] },
+                account: { type: 'string', description: 'Only this account ("default" for the default one). Omit for all.' },
+                limit: { type: 'number', description: 'Recent posts per account. Default 25, max 50.' },
+            },
         },
     },
     {
@@ -341,7 +385,7 @@ export const TOOLS = [
     },
     {
         name: 'analytics_performance',
-        description: 'Aggregate stored analytics snapshots into a performance rollup: ranks posts by an engagement score (sum of non-exposure metrics — reach/views/impressions excluded since they measure exposure, not response) and joins each post to its media_compose template via the asset registry (post_id), so you can see which template tends to perform better. Answers "which post/template converts" without hand-cross-referencing analytics_report and asset_list. Directional only while sample size is small — treat as a signal, not a verdict. Filter by platform/account.',
+        description: 'How posts are doing: follower counts, reach per platform, each post with reach and interactions, and a template comparison only when there is enough data to support one. If it says reach is too low to compare, tell the user that instead of guessing which post or design works better. Reads stored data; run analytics_sync first for current numbers.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -354,14 +398,14 @@ export const TOOLS = [
     // ── Queue ─────────────────────────────────────────────────────────────────
     {
         name: 'queue_add',
-        description: 'Add a post to the content queue. Optionally schedule it with scheduled_at (ISO 8601; include a timezone offset to be unambiguous — a naive time is read as server-local and warned). Content is validated; warnings are returned but do not block queuing. A sponsored post stores its flag and is re-checked against the brand policy at dispatch — a missing sponsored disclosure blocks the dispatch (queue_dispatch and the scheduler), not just the direct tools.',
+        description: 'Add a post to the content queue, optionally scheduled with scheduled_at (a full ISO 8601 date and time with an explicit offset; past or partial dates are refused). A post that breaks a platform rule or the brand policy is refused unless saved with draft:true, and is checked again when it is sent. Scheduled posts go out only while the Honk scheduler is running; the reply warns if it is not.',
         inputSchema: {
             type: 'object',
             properties: {
-                platform: { type: 'string', description: 'Target platform: x, instagram, tiktok, facebook, threads, bluesky', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                platform: { type: 'string', description: 'Target platform', enum: PLATFORMS },
                 content: { type: 'object', description: 'Platform-specific content fields (same as the direct posting tools)' },
-                scheduled_at: { type: 'string', description: 'Optional ISO 8601 datetime to schedule publishing. Prefer an explicit timezone (e.g. ...Z or -04:00); a naive time is interpreted as server-local.' },
-                account: { type: 'string', description: "Named account to post from (e.g. 'brand'). Omit to use the default account." },
+                scheduled_at: { type: 'string', description: 'Optional ISO 8601 datetime to schedule publishing. Include the offset, e.g. 2027-06-15T09:00:00-04:00; without one it is read as this computer\'s local time.' },
+                account: ACCOUNT_PROP,
                 sponsored: SPONSORED_PROP,
                 draft: { type: 'boolean', description: 'Save as a draft (status "draft") — held for review and never auto-dispatched by the scheduler. Promote later with queue_update(status:"pending") or publish directly with queue_dispatch.' },
             },
@@ -370,23 +414,24 @@ export const TOOLS = [
     },
     {
         name: 'queue_list',
-        description: 'List queued posts. Optionally filter by status or platform.',
+        description: 'List queued posts, or show one in full with id. "missed" = its time passed while no scheduler was running, held for the user to decide. "unknown" = it was sent but the result was lost, so it may be live.',
         inputSchema: {
             type: 'object',
             properties: {
-                status: { type: 'string', description: 'Filter by status: draft, pending, dispatched, published, failed', enum: ['draft', 'pending', 'dispatched', 'published', 'failed'] },
-                platform: { type: 'string', description: 'Filter by platform', enum: ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'] },
+                id: { type: 'string', description: 'Show this item in full (content, account, error, result).' },
+                status: { type: 'string', description: 'Filter by status', enum: ['draft', 'pending', 'dispatched', 'published', 'failed', 'missed', 'unknown'] },
+                platform: { type: 'string', description: 'Filter by platform', enum: PLATFORMS },
             },
         },
     },
     {
         name: 'queue_update',
-        description: 'Update a queue item — change its content, scheduled_at, or status.',
+        description: 'Edit a queue item that has not been published. Content fields are merged (null removes one).',
         inputSchema: {
             type: 'object',
             properties: {
                 id: { type: 'string', description: 'Queue item ID' },
-                updates: { type: 'object', description: 'Fields to update (content, scheduled_at, status)' },
+                updates: { type: 'object', description: 'Any of: content (fields to change), scheduled_at (null to unschedule), account, sponsored, status. Status moves: draft↔pending; failed or missed → pending or draft; unknown → published (you checked it is live) or draft.' },
             },
             required: ['id', 'updates'],
         },
@@ -402,11 +447,12 @@ export const TOOLS = [
     },
     {
         name: 'queue_dispatch',
-        description: 'Immediately publish a queued post, regardless of its scheduled_at time.',
+        description: 'Publish a queued post now, regardless of its scheduled_at time. An item is sent at most once: published or in-progress items are refused, and an interrupted X thread continues where it stopped.',
         inputSchema: {
             type: 'object',
             properties: {
                 id: { type: 'string', description: 'Queue item ID' },
+                force: { type: 'boolean', description: 'Resend an item whose status is unknown. Only after checking on the platform that it is not live.' },
                 dry_run: DRY_RUN_PROP,
             },
             required: ['id'],
@@ -415,38 +461,49 @@ export const TOOLS = [
     // ── Media ─────────────────────────────────────────────────────────────────
     {
         name: 'media_compose',
-        description: 'Render a branded image from a template using local sharp compositing (no external service). Returns a public URL after auto-uploading. All five templates share one editorial design system (brand row, hero headline on a layered surface, body, accent footer). Templates: square-dark (1080×1080 feed), square-tall (1080×1350, IG 4:5 feed — highest reach), story-dark (1080×1920 story, safe-zone aware), banner-wide (1200×628 link/OG card), square-news (1080×1080 carousel slide with circular icon footer). Identity + colors (accent/bg/surface/heading/body colors, logo, icon, handle, default template) default from the brand kit\'s visual block (brand_voice) — set them once instead of per call; explicit args override. Heading/body colors not set anywhere are derived from the background for legibility.',
+        description: 'Render branded images from templates, locally, and return them as a picture plus public URLs ready for the posting tools. Pass slides for a whole carousel in one call. Use preview:true first: it uploads nothing and lets you and the user see the result. Colors, logo, icon and handle come from the brand kit. Text that cannot fit is refused with the reason, never cut off.\n'
+            + 'Templates, 1080×1350 (best for feeds and carousels): cover (big hook, first slide), stat (one number: stat, label, context), list (headline + 2–5 items), quote (quote, attribution), code (headline + code), cta (closing slide: headline, cta), square-tall (headline + body). Others: square-dark and square-news (1080×1080), story-dark (1080×1920), banner-wide (1200×628, link image).',
         inputSchema: {
             type: 'object',
             properties: {
-                template: { type: 'string', description: 'Template ID. Omit to use the brand kit visual.default_template.', enum: ['square-dark', 'square-tall', 'story-dark', 'banner-wide', 'square-news'] },
-                headline: { type: 'string', description: 'Main headline text. Word-wrapped and clamped to the template line budget.' },
-                subtext: { type: 'string', description: 'Body text below the headline. Word-wrapped; flows directly under the headline.' },
-                kicker: { type: 'string', description: 'Optional short eyebrow/label above the headline (e.g. "PRODUCT UPDATE", "BREAKING"). Rendered in the accent color.' },
-                bg_color: { type: 'string', description: 'Primary (dark) background hex. Defaults from kit visual.bg_color, else the template default (#05091e).' },
-                surface: { type: 'string', description: 'Lighter panel/card hex for depth. Defaults from kit visual.surface, else the template default (#121b33).' },
-                accent: { type: 'string', description: 'Accent hex for chrome (kicker, mark, rules). Defaults from kit visual.accent, else the template default (#1df7ed).' },
-                heading_color: { type: 'string', description: 'Headline text hex. Defaults from kit visual.heading_color; if unset and a custom bg is given, derived from the background for contrast.' },
-                body_color: { type: 'string', description: 'Body text hex. Defaults from kit visual.body_color; if unset and a custom bg is given, derived from the background for contrast.' },
-                bg_image_url: { type: 'string', description: 'Optional public URL of a backdrop image. Composited behind the layers.' },
-                handle: { type: 'string', description: 'Account handle wordmark (e.g. @brand). Defaults from kit visual.handle.' },
-                icon_url: { type: 'string', description: 'Public URL of an avatar image rendered as a circular footer icon (square-news). Defaults from kit visual.icon_url.' },
-                logo_url: { type: 'string', description: 'Optional public URL of a logo stamped bottom-right on any template (~12% width). Defaults from kit visual.logo_url.' },
-                provider: { type: 'string', description: 'CDN provider for the upload. Auto-selected if omitted.', enum: ['cloudinary', 'imgbb'] },
-                account: { type: 'string', description: "Named account for CDN credentials + brand kit (e.g. 'brand')." },
+                template: { type: 'string', description: 'Template ID. Omit to use the brand kit default. Slides may each name their own.', enum: ['cover', 'stat', 'list', 'quote', 'code', 'cta', 'square-tall', 'square-dark', 'square-news', 'story-dark', 'banner-wide'] },
+                preview: { type: 'boolean', description: 'Render and show the image without uploading it.' },
+                slides: { type: 'array', items: { type: 'object' }, description: 'Carousel: 2–20 objects, each { template, ...fields }, all the same size. Fields given at the top level apply to every slide. Page numbers are added. Returns image_urls in order.' },
+                headline: { type: 'string', description: 'Main line.' },
+                subtext: { type: 'string', description: 'Supporting line.' },
+                kicker: { type: 'string', description: 'Small label above the headline.' },
+                stat: { type: 'string', description: 'stat: the number, e.g. "-20%".' },
+                label: { type: 'string', description: 'stat: what the number means.' },
+                context: { type: 'string', description: 'stat: one line of context.' },
+                items: { type: 'array', items: { type: 'string' }, description: 'list: 2–5 short items.' },
+                quote: { type: 'string', description: 'quote: the text.' },
+                attribution: { type: 'string', description: 'quote: who said it.' },
+                code: { type: 'string', description: 'code: kept exactly as written, lines are not wrapped.' },
+                cta: { type: 'string', description: 'cta: the one action.' },
+                source: { type: 'string', description: 'Small source line. Use it whenever the card states a fact.' },
+                bg_color: { type: 'string', description: 'Background hex. Overrides the kit, like the four below.' },
+                surface: { type: 'string', description: 'Panel hex.' },
+                accent: { type: 'string', description: 'Accent hex.' },
+                heading_color: { type: 'string', description: 'Headline hex. Derived from the background if unset.' },
+                body_color: { type: 'string', description: 'Body hex. Derived from the background if unset.' },
+                bg_image_url: { type: 'string', description: 'Public URL of a backdrop image.' },
+                handle: { type: 'string', description: 'Account handle. From the kit if unset.' },
+                icon_url: { type: 'string', description: 'Round account icon. From the kit if unset.' },
+                logo_url: { type: 'string', description: 'Logo, bottom right. From the kit if unset.' },
+                provider: { type: 'string', description: 'Image host. Chosen automatically if omitted.', enum: ['cloudinary', 'imgbb'] },
+                account: READ_ACCOUNT_PROP,
             },
-            required: ['headline'],
         },
     },
     {
         name: 'media_upload',
-        description: 'Upload a local image or video file to a CDN and get back a public URL. Use this before posting to Instagram (requires image URL) or TikTok (requires video URL). Supported providers: cloudinary (images + videos), imgbb (images only). Provider is auto-selected from available credentials.',
+        description: 'Upload a local image or video to a public CDN and get its URL for the posting tools. The file becomes public. Anything that is not an image or video is refused. Hosts: cloudinary (images and video), imgbb (images).',
         inputSchema: {
             type: 'object',
             properties: {
                 file_path: { type: 'string', description: 'Absolute local path to the image or video file' },
                 provider: { type: 'string', description: 'CDN provider to use. Omit to auto-select from configured credentials.', enum: ['cloudinary', 'imgbb'] },
-                account: { type: 'string', description: "Named account (e.g. 'brand'). Resolves BRAND__CLOUDINARY_* or BRAND__IMGBB_API_KEY." },
+                account: READ_ACCOUNT_PROP,
             },
             required: ['file_path'],
         },

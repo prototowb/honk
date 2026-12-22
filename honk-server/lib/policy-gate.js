@@ -1,38 +1,39 @@
 import { validate, checkPolicy } from './validate.js';
 import * as brand from './brand.js';
-// Single source of truth for "is this content publishable for this account?" —
-// base platform validation (limits, required fields) PLUS the brand kit's policy
-// layer (required/sponsored disclosures, banned-topic reminders). `validate`
-// stays disk-free; this loads the account's `policy` block via
-// `brand.getOrEmpty` and folds `checkPolicy` in (the link_tag pattern).
+import { extractMediaUrls, findAll } from './assets.js';
+// Instagram's documented feed limits.
+const IG_MIN_RATIO = 4 / 5, IG_MAX_RATIO = 1.91;
+function mediaIssues(platform, content) {
+    const errors = [], notes = [];
+    if (platform !== 'instagram')
+        return { errors, notes };
+    for (const a of findAll(extractMediaUrls(content))) {
+        if (a.width && a.height) {
+            const ratio = a.width / a.height;
+            if (ratio < IG_MIN_RATIO - 0.005 || ratio > IG_MAX_RATIO + 0.005)
+                errors.push(`Image ${a.width}×${a.height} doesn't fit an Instagram feed post (allowed: 4:5 to 1.91:1). Use a 1080×1350 or 1080×1080 template.`);
+        }
+        if (a.format && !['jpg', 'jpeg'].includes(a.format.toLowerCase()))
+            notes.push(`Image ${a.id} is ${a.format.toUpperCase()}; Instagram documents JPEG only. Re-render it to avoid rejected uploads.`);
+    }
+    return { errors, notes: [...new Set(notes)] };
+}
+// "Is this content publishable for THIS account?": platform rules, registered
+// media facts and the brand kit's policy. Runs at draft time and again inside
+// publishAudited, so queued and scheduled posts are re-checked when they are sent.
 //
-// Used by the direct publish path (index.ts), the advisory add-time check, and —
-// crucially — the dispatch chokepoint in dispatch.publishAudited, so a queued or
-// scheduled post is re-validated against policy at send time, not only at add
-// time. See INIT-005 (closes the INDIV-004 dispatch re-validation gap).
-//
-// Account resolution (INIT-006, closes the INIT-005 boundary): when no explicit
-// account is given, the POLICY (brand identity) falls back to the active brand
-// account — the same precedent `media_compose` / `brand_voice get` set in
-// INIT-004: brand identity resolves via the active pointer, while publish
-// CREDENTIALS stay on the explicit account (the default/bare keys here). Before
-// this, a post queued without `account:` was dispatched with the `_default`
-// (empty) policy — i.e. no enforcement at all. The fallback is surfaced as a
-// provenance note so previews/dry-runs show whose policy was applied.
+// `account` is already resolved (lib/resolve-account.ts): '' means the default
+// account and nothing else. It used to fall back to the active brand here, so a
+// queued post was checked against whichever brand was active at send time (INIT-021).
 export function validateWithPolicy(platform, content, account, { sponsored = false } = {}) {
     const v = validate(platform, content);
-    const policyAccount = account || brand.getActive();
-    const policy = (brand.getOrEmpty(policyAccount) || {}).policy || {};
+    const kit = brand.get(account);
+    const policy = kit?.policy || {};
     const pol = checkPolicy(platform, content, policy, { sponsored });
-    const notes = [...(pol.notes || [])];
-    if (!account && policyAccount) {
-        notes.push(`Policy resolved from active brand account "${policyAccount}" (no explicit account given; publish credentials remain on the default account).`);
-    }
-    return {
-        ...v,
-        errors: [...v.errors, ...pol.errors],
-        warnings: [...v.warnings, ...pol.warnings],
-        notes,
-        ok: v.ok && pol.errors.length === 0,
-    };
+    const media = mediaIssues(platform, content);
+    const warnings = [...v.warnings, ...pol.warnings];
+    if (account && !kit)
+        warnings.push(`Account "${account}" has no brand profile, so no disclosure or content policy was checked.`);
+    const errors = [...v.errors, ...media.errors, ...pol.errors];
+    return { ...v, errors, warnings, notes: [...(pol.notes || []), ...media.notes], ok: errors.length === 0 };
 }
