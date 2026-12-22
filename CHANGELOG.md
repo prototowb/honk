@@ -43,7 +43,8 @@ fixes, major = breaking changes). The version lives once in
 - **The performance report hid what it didn't know** (INIT-025). It left out posts that were
   never measured without saying so, showed unknown reach as 0, and with `account` set it
   dropped every reading taken with the default credentials. It now states how many known
-  posts are covered and how old the readings are. `account: "default"` no longer means "all".
+  posts are covered and how old the readings are. `account: "default"` no longer
+  means "all"; it equals the named account when both are the same page.
 - **Posts not made through Honk were never measured** unless someone ran `analytics_sync`. The
   daily sync now reads new posts daily and older ones monthly (INIT-025).
 - **Honk did not start in Claude Code** when the repo was opened as a project: the launch

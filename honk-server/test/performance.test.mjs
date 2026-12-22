@@ -194,3 +194,22 @@ test('posts that were never measured are counted, and only where metrics exist',
   assert.match(full, /3 of 3 known post\(s\) measured/);
   assert.doesNotMatch(full, /never measured/);
 });
+
+test('the default account and a named one are the same when they are the same page, and only then', () => {
+  const set = (id, named) => Object.assign(process.env, { FACEBOOK_PAGE_ID: id, FACEBOOK_ACCESS_TOKEN: 'tok-default-1', TWIN__FACEBOOK_PAGE_ID: named, TWIN__FACEBOOK_ACCESS_TOKEN: 'tok-named-12' });
+  posts.upsert({ platform: 'facebook', post_id: 'tw-sync', account: 'twin', source: 'sync' });
+  posts.upsert({ platform: 'facebook', post_id: 'tw-direct', account: '', source: 'direct' });    // published as "default"
+  analytics.record('facebook', 'tw-sync', { reach: 1 }, 'twin');
+  analytics.record('facebook', 'tw-direct', { reach: 1 });
+  const ids = account => perf.postPerformance({ platform: 'facebook', account }).map(p => p.post_id).filter(i => i.startsWith('tw-')).sort();
+  try {
+    set('77', '77');
+    assert.deepEqual(ids(''), ['tw-direct', 'tw-sync']);
+    assert.deepEqual(ids('twin'), ['tw-direct', 'tw-sync']);
+    set('77', '88');
+    assert.deepEqual(ids(''), ['tw-direct']);
+    assert.deepEqual(ids('twin'), ['tw-sync']);
+  } finally {
+    for (const k of ['FACEBOOK_PAGE_ID', 'FACEBOOK_ACCESS_TOKEN']) { delete process.env[k]; delete process.env[`TWIN__${k}`]; }
+  }
+});

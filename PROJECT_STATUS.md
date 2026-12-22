@@ -208,7 +208,7 @@ Full phase tables in `PROJECT_HISTORY.md`.
 | Platforms supported | 7 (Instagram, Facebook, Threads, LinkedIn, X, TikTok, Bluesky) |
 | MCP tools | 37 (list: `TOOLS.md`) |
 | Claude Code skills | 17 |
-| Tests | 318 unit (`node:test`) + MCP smoke test + packaging test |
+| Tests | 320 unit (`node:test`) + MCP smoke test + packaging test |
 | npm package | `honk` v1.0.0 (registry publish descoped indefinitely — install via git clone) |
 | Dependencies | 2 (`@modelcontextprotocol/sdk`, `sharp`) — unchanged |
 | Agent surfaces | 5 (Claude Code, Claude Desktop, Hermes, OpenClaw/generic, CLI/npm) |

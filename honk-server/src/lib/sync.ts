@@ -11,6 +11,7 @@ import { redactSecrets } from './http.js';
 import * as posts from './posts.js';
 import { PLATFORM_SPECS } from './specs.js';
 import { refreshThreadsToken } from './tokens.js';
+import { GraphError } from './graph.js';
 import type { RemotePost } from './graph.js';
 
 const LISTERS: Record<string, (account: string, limit: number) => Promise<RemotePost[]>> = {
@@ -40,17 +41,32 @@ export function targets(platform?: string, account?: string): Target[] {
   return out;
 }
 
+// The name an account is known by. The default credentials are often the same
+// page as a named account; targets() then syncs it under the name, so reports
+// must treat the two as one.
+export function canonicalAccount(platform: string, account = ''): string {
+  const key = ID_KEY[platform];
+  const id = key && env(key, account);
+  if (!id) return account;
+  return discoverAccounts(key).find(a => env(key, a) === id && hasAll(PLATFORM_SPECS[platform].credentials, a)) ?? account;
+}
+
 export interface SyncResult extends Target { followers: number | null; posts: number; measured: number; errors: string[] }
 
 // New posts change daily; old ones barely move. Going by the age of the last
 // reading, not by what it contains, keeps a post whose reach is never reported
 // from being fetched again every day.
 const DAY = 86_400_000;
+const noMetricsKey = (platform: string, postId: string) => `no_metrics:${platform}:${postId}`;
+// Instagram: posted before the account became a business account. Never has metrics.
+const neverHasMetrics = (e: unknown) => e instanceof GraphError && e.code === 100 && e.subcode === 2108006;
+
+// syncIfDue already limits this to once a day; 12h leaves room for its timing.
 function needsReading(platform: string, p: RemotePost, now: number): boolean {
   const last = lastSnapshotAt(platform, p.post_id);
-  if (!last) return true;
+  if (!last) return now - Number(getMeta(noMetricsKey(platform, p.post_id)) ?? 0) >= 30 * DAY;
   const isNew = now - new Date(p.published_at).getTime() < 28 * DAY;
-  return now - new Date(last).getTime() >= (isNew ? 20 * 3_600_000 : 30 * DAY);
+  return now - new Date(last).getTime() >= (isNew ? 12 * 3_600_000 : 30 * DAY);
 }
 
 // metrics: 'all' reads every listed post, 'due' only those that need it.
@@ -77,7 +93,10 @@ export async function syncOne(t: Target, { metrics = 'all', limit = 25, now = Da
   for (let i = 0; i < toMeasure.length; i += 5) {
     await Promise.all(toMeasure.slice(i, i + 5).map(async p => {
       try { await fetchMetrics(t.platform, p.post_id, t.account); r.measured++; }
-      catch (e) { if (!failures++) r.errors.push(`metrics for ${p.post_id}: ${redactSecrets((e as Error).message)}`); }
+      catch (e) {
+        if (neverHasMetrics(e)) setMeta(noMetricsKey(t.platform, p.post_id), String(now));
+        if (!failures++) r.errors.push(`metrics for ${p.post_id}: ${redactSecrets((e as Error).message)}`);
+      }
     }));
   }
   if (failures > 1) r.errors.push(`…and ${failures - 1} more post(s) without metrics.`);

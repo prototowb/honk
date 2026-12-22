@@ -140,3 +140,22 @@ test('the daily sync measures posts that need it, not every post every day', asy
   assert.deepEqual(await run(now + day), ['fb-new'], 'an old post is not refetched daily, even without a reach value');
   assert.deepEqual(await run(now + 31 * day), ['fb-new', 'fb-old'], 'old posts get a new reading after a month');
 });
+
+test('a post that can never have metrics is left alone for a month; a passing error is retried', async () => {
+  const day = 86_400_000, t0 = Date.now() + 400 * day;
+  let asked = new Set();
+  stub(r => {
+    if (r.path.endsWith('/insights')) {
+      const id = r.path.split('/').at(-2); asked.add(id);
+      return id === 'ig-never' ? json({ error: { message: 'Posted before conversion', code: 100, error_subcode: 2108006 } }, 400)
+        : id === 'ig-flaky' ? json({ error: { message: 'Please retry', code: 2 } }, 500) : json({ data: [] });
+    }
+    if (r.path.endsWith('/10/media')) return json({ data: ['ig-never', 'ig-flaky'].map(id => ({ id, media_type: 'IMAGE', timestamp: '2026-06-01T10:00:00+0000' })) });
+    if (r.path.endsWith('/20/posts') || r.path.endsWith('/threads')) return json({ data: [] });
+    return json({ followers_count: 3, access_token: 'renewed-token', expires_in: 1 });
+  });
+  const run = async at => { asked = new Set(); await syncIfDue(at); return [...asked].filter(i => i.startsWith('ig-')).sort(); };
+  assert.deepEqual(await run(t0), ['ig-flaky', 'ig-never']);
+  assert.deepEqual(await run(t0 + day), ['ig-flaky']);
+  assert.deepEqual(await run(t0 + 31 * day), ['ig-flaky', 'ig-never']);
+});

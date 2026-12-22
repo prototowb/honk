@@ -10,6 +10,7 @@ import { redactSecrets } from './http.js';
 import * as posts from './posts.js';
 import { PLATFORM_SPECS } from './specs.js';
 import { refreshThreadsToken } from './tokens.js';
+import { GraphError } from './graph.js';
 const LISTERS = {
     instagram: instagram.listRecent, facebook: facebook.listRecent, threads: threads.listRecent,
 };
@@ -36,16 +37,30 @@ export function targets(platform, account) {
     }
     return out;
 }
+// The name an account is known by. The default credentials are often the same
+// page as a named account; targets() then syncs it under the name, so reports
+// must treat the two as one.
+export function canonicalAccount(platform, account = '') {
+    const key = ID_KEY[platform];
+    const id = key && env(key, account);
+    if (!id)
+        return account;
+    return discoverAccounts(key).find(a => env(key, a) === id && hasAll(PLATFORM_SPECS[platform].credentials, a)) ?? account;
+}
 // New posts change daily; old ones barely move. Going by the age of the last
 // reading, not by what it contains, keeps a post whose reach is never reported
 // from being fetched again every day.
 const DAY = 86_400_000;
+const noMetricsKey = (platform, postId) => `no_metrics:${platform}:${postId}`;
+// Instagram: posted before the account became a business account. Never has metrics.
+const neverHasMetrics = (e) => e instanceof GraphError && e.code === 100 && e.subcode === 2108006;
+// syncIfDue already limits this to once a day; 12h leaves room for its timing.
 function needsReading(platform, p, now) {
     const last = lastSnapshotAt(platform, p.post_id);
     if (!last)
-        return true;
+        return now - Number(getMeta(noMetricsKey(platform, p.post_id)) ?? 0) >= 30 * DAY;
     const isNew = now - new Date(p.published_at).getTime() < 28 * DAY;
-    return now - new Date(last).getTime() >= (isNew ? 20 * 3_600_000 : 30 * DAY);
+    return now - new Date(last).getTime() >= (isNew ? 12 * 3_600_000 : 30 * DAY);
 }
 // metrics: 'all' reads every listed post, 'due' only those that need it.
 export async function syncOne(t, { metrics = 'all', limit = 25, now = Date.now() } = {}) {
@@ -79,6 +94,8 @@ export async function syncOne(t, { metrics = 'all', limit = 25, now = Date.now()
                 r.measured++;
             }
             catch (e) {
+                if (neverHasMetrics(e))
+                    setMeta(noMetricsKey(t.platform, p.post_id), String(now));
                 if (!failures++)
                     r.errors.push(`metrics for ${p.post_id}: ${redactSecrets(e.message)}`);
             }

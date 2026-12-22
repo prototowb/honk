@@ -10,6 +10,7 @@
 import { allSnapshots, followerHistory, ownCommentsFor, SUPPORTED_PLATFORMS } from './analytics.js';
 import { list as listAssets } from './assets.js';
 import * as posts from './posts.js';
+import { canonicalAccount } from './sync.js';
 import type { AnalyticsSnapshot } from './types.js';
 
 // What counts as a person responding. Anything not listed is never scored.
@@ -98,8 +99,8 @@ export interface PerformanceFilter {
   account?: string;                // omit for all; '' is the default account
 }
 
-const inAccount = (account: string | null | undefined, filter: PerformanceFilter): boolean =>
-  filter.account === undefined || (account ?? '') === filter.account;
+const inAccount = (platform: string, account: string | null | undefined, filter: PerformanceFilter): boolean =>
+  filter.account === undefined || canonicalAccount(platform, account ?? '') === canonicalAccount(platform, filter.account);
 
 export function postPerformance(filter: PerformanceFilter = {}): PostPerformance[] {
   const snaps = latestPerPost(allSnapshots({ platform: filter.platform }));
@@ -113,7 +114,7 @@ export function postPerformance(filter: PerformanceFilter = {}): PostPerformance
         post_id: s.post_id,
         platform: s.platform,
         // Readings taken with the default credentials carry no account.
-        account: s.account || post?.account || null,
+        account: canonicalAccount(s.platform, s.account || post?.account || '') || null,
         ts: s.ts,
         ...(tpls && tpls.length === 1 ? { template: tpls[0] } : {}),
         ...(tpls && tpls.length > 1 ? { ambiguousTemplates: tpls } : {}),
@@ -125,7 +126,7 @@ export function postPerformance(filter: PerformanceFilter = {}): PostPerformance
         excerpt: text.length > 60 ? text.slice(0, 57) + '…' : text,
       };
     })
-    .filter(p => inAccount(p.account, filter))
+    .filter(p => inAccount(p.platform, p.account, filter))
     .sort((a, b) => b.score - a.score || (b.reach ?? 0) - (a.reach ?? 0));
 }
 
@@ -133,7 +134,7 @@ export function postPerformance(filter: PerformanceFilter = {}): PostPerformance
 function unmeasured(filter: PerformanceFilter): number {
   const measured = new Set(allSnapshots({ platform: filter.platform }).map(s => key(s.platform, s.post_id)));
   return posts.list({ platform: filter.platform, limit: -1 })
-    .filter(p => SUPPORTED_PLATFORMS.includes(p.platform) && inAccount(p.account, filter) && !measured.has(key(p.platform, p.post_id))).length;
+    .filter(p => SUPPORTED_PLATFORMS.includes(p.platform) && inAccount(p.platform, p.account, filter) && !measured.has(key(p.platform, p.post_id))).length;
 }
 
 export interface TemplateStat {
@@ -180,7 +181,8 @@ export function templatePerformance(filter: PerformanceFilter = {}): TemplateSta
 function followerLines(filter: PerformanceFilter): string[] {
   const out: string[] = [];
   for (const platform of filter.platform ? [filter.platform] : SUPPORTED_PLATFORMS) {
-    const h = followerHistory(platform, filter.account).filter(x => x.followers !== null);
+    const h = followerHistory(platform).filter(x => x.followers !== null && inAccount(platform, x.account, filter))
+      .map(x => ({ ...x, account: canonicalAccount(platform, x.account) }));
     for (const account of [...new Set(h.map(x => x.account))]) {
       const own = h.filter(x => x.account === account);
       const [first, last] = [own[0], own.at(-1)!];

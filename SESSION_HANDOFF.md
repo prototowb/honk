@@ -49,7 +49,7 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
   queue items and 400 assets with none lost.
 - `analytics_sync` ran on the real accounts on 2026-12-22: 45 of 46 posts have a reading, median reach
   1 on both platforms, 50 in total. The remaining Instagram post predates the business account and
-  never gets metrics, so the daily sync logs one error for it.
+  never gets metrics; the daily sync retries it once a month.
 - Whether Facebook posts are public could not be checked from here: Facebook's embed page also
   refuses a post known to be public.
 - `pg ticket create` prints an ID but saves nothing here and converts `PROJECT_STATUS.md` to CRLF.
