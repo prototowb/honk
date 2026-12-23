@@ -38,7 +38,7 @@ brief, or do you have it?") costs nothing and produces a sharper post.
 
 **Lead with the workflow library:** call `{{tool:workflow_list}}` and offer its
 entries as the pick-list ("this looks like a *weekly-insight* / *product-update* /
-*engagement-spark* run — pick one, or free-form?"). A picked entry pre-answers
+*engagement-spark* / *content-week* run — pick one, or free-form?"). A picked entry pre-answers
 goal/platforms/format, so guided intake shrinks to the entry's required inputs
 (each delegable with "you pick"). Set `workflow` on the brief; "none" = free-form.
 

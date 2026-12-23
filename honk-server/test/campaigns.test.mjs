@@ -122,6 +122,27 @@ test('ideas are used up by a campaign, and overview ties it together', () => {
   assert.match(o, /facebook \| draft \|.*campaign w/);
 });
 
+test('an idea is free again once no post uses it, unless it was told', () => {
+  const idea_id = ideas.add('We cut CI from 40 to 6 minutes').id;
+  const [a, b] = c.create('w', '', [fb('CI took 40 minutes once', undefined, { idea_id }), fb('Six minutes, down from forty', undefined, { idea_id })], opt).items;
+  queue.remove(a.id);
+  assert.equal(ideas.get(idea_id).status, 'used');
+  c.discard('w');
+  assert.deepEqual([ideas.get(idea_id).status, ideas.get(idea_id).campaign], ['open', null]);
+
+  const [p] = c.create('w', '', [fb('CI took 40 minutes once', undefined, { idea_id })], opt).items;
+  queue.claim(p.id, ['draft']); queue.finish(p.id, { status: 'published', post_id: '20_5' });
+  queue.remove(p.id);
+  assert.equal(ideas.get(idea_id).status, 'used');
+});
+
+test('an approved post that is late does not hold up new drafts', () => {
+  two();
+  c.approve('week-1', code('week-1'), opt);
+  c.create('week-1', '', [fb('A later addition to the plan', '2027-03-30T10:00:00+02:00')], { add: true, now });
+  assert.ok(code('week-1', { now: new Date('2027-03-25T10:00:00+01:00') }));
+});
+
 test('two wordings of one story sent together count once; two stories sent together do not', () => {
   const at = '2026-09-01T10:00:00Z';
   posts.upsert({ platform: 'instagram', post_id: 'a1', source: 'sync', published_at: at, content: { caption: 'Cloudflare draws a line for crawlers: split training bots from search bots before September or get blocked everywhere' } });
@@ -132,7 +153,7 @@ test('two wordings of one story sent together count once; two stories sent toget
 
 test('a database from the previous version gains the new fields, and keeps its version', () => {
   const old = queue.add('facebook', { message: 'before' });
-  run('ALTER TABLE queue DROP COLUMN campaign'); run('ALTER TABLE queue DROP COLUMN recycled_from'); run('DROP TABLE ideas');
+  run('ALTER TABLE queue DROP COLUMN campaign'); run('ALTER TABLE queue DROP COLUMN recycled_from'); run('ALTER TABLE queue DROP COLUMN idea_id'); run('DROP TABLE ideas');
   closeDb();
   assert.equal(queue.get(old.id).campaign, null);
   assert.equal(ideas.list().length, 0);

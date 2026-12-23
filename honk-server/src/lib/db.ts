@@ -136,7 +136,7 @@ export function setMeta(key: string, value: string): void {
 // Additions that older code can ignore: nullable columns and new tables. They do
 // not raise SCHEMA_VERSION, because a scheduler still running the previous code,
 // or a rollback to it, must keep working on the same file (INIT-026).
-const NEW_COLUMNS = ['campaign', 'recycled_from'];
+const NEW_COLUMNS = ['campaign', 'recycled_from', 'idea_id'];
 function extend(d: DatabaseSync): void {
   const missing = () => {
     const have = (d.prepare('PRAGMA table_info(queue)').all() as Array<{ name: string }>).map(c => c.name);

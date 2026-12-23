@@ -3,8 +3,8 @@
 > Rolling handoff, replaced at the end of every session. History: `PROJECT_HISTORY.md`,
 > `CHANGELOG.md`. Current state: `PROJECT_STATUS.md`.
 
-**Session:** 2026-12-22 to 12-23 · **Branch:** `feature/INIT-026-content-planning` (from `development`) ·
-**Committed:** yes. INIT-020 to 025 are merged into local `development`. Nothing is pushed.
+**Session:** 2026-12-22 to 12-23 · **Branch:** `development` holds INIT-020 to 025; INIT-026 is on
+`feature/INIT-026-content-planning` until merged (`git branch --merged` shows it). Nothing is pushed.
 
 ## This Session
 

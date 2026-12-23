@@ -153,6 +153,7 @@ export interface QueueItem {
   // IDs already live from an interrupted multi-part post, so a retry resumes.
   progress?: { posted_ids: string[] } | null;
   campaign?: string | null;
+  idea_id?: string | null;
   recycled_from?: string | null;       // post_id of the earlier post this reworks
 }
 

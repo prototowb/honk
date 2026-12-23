@@ -90,7 +90,7 @@ export function create(name, account, items, { add = false, now = new Date() } =
         const saved = items.map((it, n) => {
             if (it.idea_id)
                 ideas.update(it.idea_id, { status: 'used', campaign: key });
-            return queue.add(it.platform, it.content, times[n], account, 'draft', !!it.sponsored, { campaign: key, recycled_from: it.recycled_from ?? null });
+            return queue.add(it.platform, it.content, times[n], account, 'draft', !!it.sponsored, { campaign: key, recycled_from: it.recycled_from ?? null, idea_id: it.idea_id ?? null });
         });
         return { name: key, items: saved.sort(byTime), notes };
     });
@@ -142,7 +142,7 @@ export function show(name, { ids, now = new Date() } = {}) {
         out.push('', `${n + 1}. ${i.scheduled_at ? when(i.scheduled_at) : 'no time'} | ${i.platform} | ${i.status} | ${i.id}${i.sponsored ? ' | sponsored' : ''}${i.recycled_from ? ` | reworked from ${i.recycled_from}` : ''}`, formatContent(i.content));
         if (i.status === 'draft' || i.status === 'pending') {
             const f = inspect(i, now);
-            if (f.errors.length)
+            if (f.errors.length && i.status === 'draft')
                 blocked++;
             out.push(...f.errors.map(e => `  ✘ ${e}`), ...f.warnings.map(w => `  ⚠ ${w}`));
         }
@@ -154,7 +154,7 @@ export function show(name, { ids, now = new Date() } = {}) {
             out.push(`  ✘ ${i.error}`);
     });
     if (drafts.length)
-        out.push('', 'Check yourself before asking for approval:', ...AGENT_GATES.map(g => `  ☐ ${g}`), '', blocked ? `${blocked} post(s) can't be sent as they are (✘). Fix them, then run show again.`
+        out.push('', 'Check yourself before asking for approval:', ...AGENT_GATES.map(g => `  ☐ ${g}`), '', blocked ? `${blocked} post(s) can't be sent as they are (✘). Fix them, then run show again.${blocked < drafts.length ? ' To approve only the others, pass their ids to show and approve.' : ''}`
             : `Show the user every post in full. Once they agree: campaign(action:"approve", name:"${c.name}", review:"${reviewCode(drafts)}"${ids?.length ? `, ids:${JSON.stringify(ids)}` : ''}). Any edit changes the code.`);
     if (schedulerWarning())
         out.push('', schedulerWarning());

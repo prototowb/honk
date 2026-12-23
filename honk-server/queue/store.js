@@ -11,9 +11,9 @@ function toItem(r) {
 function uid() {
     return `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
-export function add(platform, content, scheduledAt = null, account = '', status = 'pending', sponsored = false, { campaign = null, recycled_from = null } = {}) {
+export function add(platform, content, scheduledAt = null, account = '', status = 'pending', sponsored = false, { campaign = null, recycled_from = null, idea_id = null } = {}) {
     const id = uid();
-    run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at, campaign, recycled_from) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString(), campaign, recycled_from);
+    run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at, campaign, recycled_from, idea_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString(), campaign, recycled_from, idea_id);
     return get(id);
 }
 export function list(filters = {}) {
@@ -31,6 +31,10 @@ export function remove(id) {
         if (item.status === 'dispatched')
             throw new Error(`${id} is being published right now and can't be removed.`);
         run('DELETE FROM queue WHERE id = ?', id);
+        // The idea was not told after all, so it is available again. An unknown item
+        // may be live, so its idea stays used.
+        if (item.idea_id && !['published', 'unknown'].includes(item.status))
+            run(`UPDATE ideas SET status = 'open', campaign = NULL WHERE id = ? AND status = 'used' AND NOT EXISTS (SELECT 1 FROM queue WHERE idea_id = ideas.id)`, item.idea_id);
         return item;
     });
 }

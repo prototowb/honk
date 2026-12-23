@@ -301,7 +301,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: 'workflow_list',
-    description: 'List the workflow library — named, reusable workflow starters (weekly-insight, product-update, engagement-spark) that replace hand-written per-session prompts. Each entry declares its required inputs (brief_schema field keys the user supplies in guided mode, each delegable with "you pick"), the defaults it assumes when un-guided, per-platform format suggestions, and which skills/tools it activates. Pass name to see one entry in full. Use it to offer the user a pick-list at session start (guided mode) or to select an entry yourself from context (un-guided) — say which entry and which defaults you chose. Supervised vs autonomous comes from the brand policy auto_publish at call time, never from the entry.',
+    description: 'List the workflow library — named, reusable workflow starters (weekly-insight, product-update, engagement-spark, content-week) that replace hand-written per-session prompts. Each entry declares its required inputs (brief_schema field keys the user supplies in guided mode, each delegable with "you pick"), the defaults it assumes when un-guided, per-platform format suggestions, and which skills/tools it activates. Pass name to see one entry in full. Use it to offer the user a pick-list at session start (guided mode) or to select an entry yourself from context (un-guided) — say which entry and which defaults you chose. Supervised vs autonomous comes from the brand policy auto_publish at call time, never from the entry.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -477,7 +477,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: 'idea',
-    description: 'The user\'s list of things worth posting about: what they built, broke, learned or disagree with. Save one whenever they mention something like that, in their own words, even mid-conversation about something else. Planning draws on this list.',
+    description: 'The user\'s list of things worth posting about: what they built, broke, learned or disagree with. When they mention something like that, even while talking about something else, offer to save it, in their own words. Planning draws on this list.',
     inputSchema: {
       type: 'object',
       properties: {
