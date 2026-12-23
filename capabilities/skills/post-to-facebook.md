@@ -15,7 +15,7 @@ Use `{{tool:facebook_post}}` from the `honk` MCP server.
 ### Craft a strong post (Facebook-native)
 
 - **The first sentence is the whole post.** Page reach is limited and only the opening line shows before "See more" — make it stand alone.
-- **Native photos beat link posts.** Attach `image_url` rather than dropping a bare link; if you must link, put the URL in `message` with a line of context.
+- **Native photos beat link posts.** Attach `image_url` rather than dropping a bare link; if you must link, use `link_url` with a line of context in `message`.
 - **Keep it to 1–2 short paragraphs.** Emoji sparingly; a wall of text kills it.
 - **Hashtags add little here** — skip them or use one.
 
@@ -50,6 +50,12 @@ as a strong prior, not a guarantee; revisit if Facebook publicly changes course.
 Text post:
 ```
 facebook_post(message: "<post text>")
+```
+
+Several photos, or a link card:
+```
+facebook_post(message, image_urls: ["…", "…"], alt_texts: ["…", "…"])   // 2–10
+facebook_post(message, link_url: "https://…")                              // no image
 ```
 
 Photo post (image with caption):

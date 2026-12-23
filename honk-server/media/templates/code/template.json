@@ -1,0 +1,31 @@
+{
+  "id": "code",
+  "name": "Code",
+  "description": "1080×1350 title with a monospace code or terminal block. Whitespace is kept and lines are never wrapped.",
+  "kind": "code",
+  "dimensions": { "width": 1080, "height": 1350 },
+  "platforms": ["instagram", "facebook", "threads"],
+  "margin": 84,
+  "layout": {
+    "headline": { "max": 230, "min": 56 },
+    "code": { "max": 62, "min": 24 },
+    "body": { "max": 42, "min": 32 }
+  },
+  "variables": [
+    { "id": "headline", "label": "Headline", "type": "text", "required": true, "default": "" },
+    { "id": "code", "label": "Code or terminal output", "type": "code", "required": true, "default": "" },
+    { "id": "subtext", "label": "Body", "type": "text", "required": false, "default": "" },
+    { "id": "kicker", "label": "Kicker/eyebrow", "type": "text", "required": false, "default": "" },
+    { "id": "handle", "label": "Handle", "type": "text", "required": false, "default": "" },
+    { "id": "source", "label": "Source line", "type": "text", "required": false, "default": "" },
+    { "id": "page", "label": "Page, e.g. 2/7", "type": "text", "required": false, "default": "" },
+    { "id": "bg_color", "label": "Background (dark)", "type": "color", "required": false, "default": "#05091e" },
+    { "id": "surface", "label": "Surface (panel)", "type": "color", "required": false, "default": "#121b33" },
+    { "id": "accent", "label": "Accent", "type": "color", "required": false, "default": "#1df7ed" },
+    { "id": "heading_color", "label": "Heading text", "type": "color", "required": false, "default": "#f4f8ff" },
+    { "id": "body_color", "label": "Body text", "type": "color", "required": false, "default": "#8ac0dd" },
+    { "id": "bg_image_url", "label": "Backdrop image URL", "type": "url", "required": false, "default": "" },
+    { "id": "icon_url", "label": "Circular account icon URL", "type": "url", "required": false, "default": "" },
+    { "id": "logo_url", "label": "Logo URL (bottom right)", "type": "url", "required": false, "default": "" }
+  ]
+}

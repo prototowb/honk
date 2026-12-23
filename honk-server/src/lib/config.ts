@@ -3,6 +3,8 @@ import { env, hasAll, discoverAccounts } from './env.js';
 import * as brand from './brand.js';
 import * as accounts from './accounts.js';
 import { cloudinaryCreds } from '../media/upload.js';
+import { schedulerStatus, schedulerWarning } from './heartbeat.js';
+import { threadsTokenExpiry } from './tokens.js';
 import type { AccountsOverview, AccountRow } from './types.js';
 
 export const MEDIA_PROVIDERS: Record<string, string[]> = {
@@ -158,7 +160,7 @@ export function formatAccounts(o: AccountsOverview): string {
 }
 
 export function formatReport(r: ConfigReport): string {
-  const lines = ['SPMC configuration:', ''];
+  const lines = ['Honk configuration:', ''];
   let ready = 0;
 
   for (const [, p] of Object.entries(r.platforms)) {
@@ -184,6 +186,14 @@ export function formatReport(r: ConfigReport): string {
     }
   }
 
-  lines.push('', `${ready}/${Object.keys(r.platforms).length} platforms ready to publish (default account).`);
+  lines.push('', 'Scheduler:');
+  const s = schedulerStatus();
+  lines.push(s.running ? `  ✓ running (last seen ${s.last})` : `  ${schedulerWarning()}`);
+  for (const account of ['', ...discoverAccounts('THREADS_ACCESS_TOKEN')]) {
+    const expires = threadsTokenExpiry(account);
+    if (expires) lines.push(`  Threads token (${account || 'default'}) valid until ${expires.slice(0, 10)}; refreshed automatically while the scheduler runs.`);
+  }
+
+  lines.push('', `${ready}/${Object.keys(r.platforms).length} platforms ready to publish (default account). "Configured" means the keys are present; run account_info to test them.`);
   return lines.join('\n');
 }

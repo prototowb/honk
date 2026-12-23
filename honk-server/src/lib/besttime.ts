@@ -53,6 +53,13 @@ const WINDOWS: Record<string, RawWindow[]> = {
     { day: 'Mon', hour: 11, score: 76, note: 'week start' },
     { day: 'Fri', hour: 13, score: 72, note: 'lunch' },
   ],
+  linkedin: [
+    { day: 'Tue', hour: 10, score: 92, note: 'weekday mid-morning' },
+    { day: 'Wed', hour: 10, score: 90, note: 'midweek mid-morning' },
+    { day: 'Thu', hour: 9,  score: 86, note: 'weekday morning' },
+    { day: 'Mon', hour: 11, score: 76, note: 'week start' },
+    { day: 'Fri', hour: 9,  score: 68, note: 'morning, before the weekend' },
+  ],
   bluesky: [
     { day: 'Wed', hour: 10, score: 90, note: 'weekday morning (tech-leaning audience)' },
     { day: 'Tue', hour: 9,  score: 88, note: 'morning' },
@@ -130,6 +137,6 @@ export function formatBestTimes(result: BestTimesResult): string {
     '(e.g. 2026-06-23T11:00:00-04:00) so the instant is unambiguous.',
     result.has_own_data
       ? 'Includes windows learned from your own post history.'
-      : 'Based on general engagement research — will refine to your own analytics as post history accrues.',
+      : 'General industry windows, not this account\'s own data. With little reach, timing barely matters.',
   ].join('\n');
 }

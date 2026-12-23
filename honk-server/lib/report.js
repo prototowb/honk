@@ -31,7 +31,7 @@ export function contentCheck(platform, content, account = '', { sponsored = fals
     const warnings = [...gate.warnings];
     const notes = [...(gate.notes || []), ctaNote(platform, content)];
     // Duplicate guard (same check duplicate_check runs, folded into the report).
-    const dup = recentDuplicate({ platform, content_hash: hashContent(content), withinMs: duplicateWindowHours * 3600 * 1000 });
+    const dup = recentDuplicate({ platform, account, content_hash: hashContent(content), withinMs: duplicateWindowHours * 3600 * 1000 });
     const duplicate = dup
         ? { hit: true, detail: `identical content published to ${dup.platform}${dup.account ? `/${dup.account}` : ''} at ${dup.ts}` }
         : { hit: false };
@@ -44,7 +44,7 @@ export function contentCheck(platform, content, account = '', { sponsored = fals
             warnings.push(tz);
         const norm = normalizeScheduledAt(scheduled_at);
         if (norm && isPast(norm))
-            warnings.push(`scheduled_at ${scheduled_at} is in the past — it would dispatch immediately on the next scheduler tick.`);
+            warnings.push(`scheduled_at ${scheduled_at} is in the past, so queue_add would refuse it.`);
     }
     // Asset rights/expiry (INIT-013) — deterministic warn, never a block.
     warnings.push(...expiryWarnings(extractMediaUrls(content)));

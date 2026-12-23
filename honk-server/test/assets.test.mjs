@@ -1,7 +1,7 @@
 // Asset registry v1 (INIT-013) — store semantics, dedupe, usage, expiry.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -109,8 +109,7 @@ test('extractMediaUrls covers image_url, image_urls[], video_url', () => {
   assert.deepEqual(assets.extractMediaUrls({ text: 'plain' }), []);
 });
 
-test('store is versioned on disk ({schema_version, items})', () => {
-  const raw = JSON.parse(readFileSync(join(dir, 'assets.json'), 'utf8'));
-  assert.equal(raw.schema_version, 1);
-  assert.ok(Array.isArray(raw.items));
+test('the registry lives in honk.db, not in a JSON file', () => {
+  assert.ok(existsSync(join(dir, 'honk.db')));
+  assert.ok(!existsSync(join(dir, 'assets.json')));
 });

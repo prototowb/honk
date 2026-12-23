@@ -1,32 +1,42 @@
-// Output performance rollup (INIT-016). Joins two stores that were each
-// individually complete but never connected: analytics.ts snapshots (keyed by
-// platform+post_id) and assets.ts usage records (also keyed by platform+
-// post_id — recorded per publish since INIT-013). Read-only join; no new
-// JSON store. This is the piece that lets "which template performs better"
-// be answered from data already on disk instead of requiring a new feature.
+// Performance rollup (INIT-016, reworked in INIT-021). Joins metric snapshots to
+// the post history and to the template each image came from.
 //
-// Known current-data caveat (found while building this, not a hypothetical):
-// the asset registry only started recording template usage 2026-07-07
-// (INIT-013); most stored analytics snapshots predate that, so today's real
-// store has near-zero overlap between the two keys. That's expected — this
-// module is the plumbing so the join populates as new posts accrue both a
-// template record and an analytics fetch, not a promise of results today.
-import { allSnapshots } from './analytics.js';
+// The rework exists because the old report ranked noise: it summed every numeric
+// metric it didn't recognise as exposure, which counted Honk's own first comment
+// as engagement, and it crowned a "best template" from posts nobody had seen.
+// Now interactions are an explicit list, our own comments are subtracted, and
+// comparisons are withheld until there is enough data to support one.
+import { allSnapshots, followerHistory, ownCommentsFor, SUPPORTED_PLATFORMS } from './analytics.js';
 import { list as listAssets } from './assets.js';
-// Metrics that measure EXPOSURE (the post was shown) rather than a viewer's
-// RESPONSE to it. Excluded from the engagement score — huge reach with zero
-// response is the opposite of "converts well".
-const EXPOSURE_METRICS = new Set(['reach', 'views', 'impressions']);
-function engagementScore(metrics) {
-    let total = 0;
-    for (const [k, v] of Object.entries(metrics)) {
-        if (EXPOSURE_METRICS.has(k))
-            continue;
-        if (typeof v === 'number')
-            total += v;
-    }
-    return total;
+import * as posts from './posts.js';
+import { canonicalAccount } from './sync.js';
+// What counts as a person responding. Anything not listed is never scored.
+const INTERACTIONS = [
+    'likes', 'comments', 'saved', 'shares', 'follows', // Instagram, Facebook
+    'replies', 'reposts', 'quotes', // Threads
+    'clicks', 'post_clicks', 'post_reactions_like_total', // Facebook (incl. older snapshots)
+];
+// Below these, a difference between two groups is almost certainly chance.
+export const MIN_POSTS_PER_GROUP = 4;
+export const MIN_MEDIAN_REACH = 100;
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+function engagementScore(s) {
+    const total = INTERACTIONS.reduce((sum, k) => sum + num(s.metrics[k]), 0);
+    const own = typeof s.metrics.own_comments === 'number' ? s.metrics.own_comments : ownCommentsFor(s.platform, s.post_id);
+    return total - Math.min(own, num(s.metrics.comments));
 }
+// People reached where the platform reports it, else views. null = not reported.
+function exposure(m) {
+    for (const k of ['reach', 'views'])
+        if (typeof m[k] === 'number')
+            return m[k];
+    return null;
+}
+const median = (xs) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null;
+};
+const knownReach = (ps) => ps.map(p => p.reach).filter((x) => x !== null);
 function key(platform, postId) {
     return `${platform}:${postId}`;
 }
@@ -36,7 +46,7 @@ function latestPerPost(snapshots) {
     for (const s of snapshots) {
         const k = key(s.platform, s.post_id);
         const prev = latest.get(k);
-        if (!prev || s.ts > prev.ts)
+        if (!prev || s.ts >= prev.ts)
             latest.set(k, s);
     }
     return [...latest.values()];
@@ -63,25 +73,39 @@ function templatesByPost() {
     }
     return map;
 }
+const inAccount = (platform, account, filter) => filter.account === undefined || canonicalAccount(platform, account ?? '') === canonicalAccount(platform, filter.account);
 export function postPerformance(filter = {}) {
     const snaps = latestPerPost(allSnapshots({ platform: filter.platform }));
     const templates = templatesByPost();
     return snaps
-        .filter(s => !filter.account || s.account === filter.account)
         .map(s => {
         const tpls = templates.get(key(s.platform, s.post_id));
+        const post = posts.get(s.platform, s.post_id);
+        const text = String(post?.content?.caption ?? post?.content?.message ?? post?.content?.text ?? '').split('\n')[0].trim();
         return {
             post_id: s.post_id,
             platform: s.platform,
-            account: s.account,
+            // Readings taken with the default credentials carry no account.
+            account: canonicalAccount(s.platform, s.account || post?.account || '') || null,
             ts: s.ts,
             ...(tpls && tpls.length === 1 ? { template: tpls[0] } : {}),
             ...(tpls && tpls.length > 1 ? { ambiguousTemplates: tpls } : {}),
             metrics: s.metrics,
-            score: engagementScore(s.metrics),
+            score: engagementScore(s),
+            reach: exposure(s.metrics),
+            format: post?.format ?? null,
+            published_at: post?.published_at ?? null,
+            excerpt: text.length > 60 ? text.slice(0, 57) + '…' : text,
         };
     })
-        .sort((a, b) => b.score - a.score);
+        .filter(p => inAccount(p.platform, p.account, filter))
+        .sort((a, b) => b.score - a.score || (b.reach ?? 0) - (a.reach ?? 0));
+}
+// Posts we know exist but have no reading for.
+function unmeasured(filter) {
+    const measured = new Set(allSnapshots({ platform: filter.platform }).map(s => key(s.platform, s.post_id)));
+    return posts.list({ platform: filter.platform, limit: -1 })
+        .filter(p => SUPPORTED_PLATFORMS.includes(p.platform) && inAccount(p.platform, p.account, filter) && !measured.has(key(p.platform, p.post_id))).length;
 }
 // Grouped by platform+template, NOT template alone: each platform's metric
 // set is different shape (IG: likes/comments/saved/shares; FB: engagements/
@@ -98,49 +122,79 @@ export function templatePerformance(filter = {}) {
         groups.set(k, arr);
     }
     const stats = [];
-    for (const posts of groups.values()) {
-        const { platform, template } = posts[0];
-        const avg = posts.reduce((sum, p) => sum + p.score, 0) / posts.length;
-        const best = posts.reduce((a, b) => (b.score > a.score ? b : a));
-        stats.push({ platform, template, posts: posts.length, avg_score: Math.round(avg * 100) / 100, best_post_id: best.post_id });
+    for (const group of groups.values()) {
+        const { platform, template } = group[0];
+        const avg = group.reduce((sum, p) => sum + p.score, 0) / group.length;
+        const best = group.reduce((a, b) => (b.score > a.score ? b : a));
+        stats.push({
+            platform, template, posts: group.length, avg_score: Math.round(avg * 100) / 100,
+            reach_known: knownReach(group).length, median_reach: median(knownReach(group)), best_post_id: best.post_id,
+        });
     }
     return stats.sort((a, b) => b.avg_score - a.avg_score);
 }
 // ── Formatting (tool surface) ────────────────────────────────────────────────
-export function formatPerformance(posts, templates, { limit = 20 } = {}) {
-    if (!posts.length) {
-        return 'No analytics snapshots yet — nothing to rank. Run analytics_fetch (or wait for the '
-            + '~24h auto follow-up, which needs the scheduler/start.js running) after a post has had '
-            + 'time to accrue engagement.';
+function followerLines(filter) {
+    const out = [];
+    for (const platform of filter.platform ? [filter.platform] : SUPPORTED_PLATFORMS) {
+        const h = followerHistory(platform).filter(x => x.followers !== null && inAccount(platform, x.account, filter))
+            .map(x => ({ ...x, account: canonicalAccount(platform, x.account) }));
+        for (const account of [...new Set(h.map(x => x.account))]) {
+            const own = h.filter(x => x.account === account);
+            const [first, last] = [own[0], own.at(-1)];
+            out.push(`  ${platform}/${account || 'default'}: ${last.followers} followers`
+                + (own.length > 1 ? ` (${first.followers} on ${first.ts.slice(0, 10)})` : ''));
+        }
     }
-    const shown = posts.slice(0, limit);
-    const postLines = shown.map(p => `  ${p.post_id} | ${p.platform}${p.account ? `/${p.account}` : ''}`
-        + (p.template ? ` | template:${p.template}`
-            : p.ambiguousTemplates ? ` | templates:${p.ambiguousTemplates.join('+')} (carousel — not compared)` : '')
-        + ` | score ${p.score} | ${JSON.stringify(p.metrics)}`);
-    const out = [
-        `${posts.length} post(s) with analytics (score = sum of non-exposure metrics; `
-            + `reach/views/impressions excluded — they measure exposure, not response):`,
-        '',
-        ...postLines,
-    ];
-    if (posts.length > shown.length)
-        out.push(`  … ${posts.length - shown.length} more (raise limit to see them)`);
-    out.push('');
-    const platforms = new Set(templates.map(t => t.platform));
-    if (templates.length === 0) {
-        out.push(`No template comparison yet — none of the above posts have a linked media_compose template `
-            + `in the asset registry (older posts predate the registry, or their analytics haven't been `
-            + `fetched since a template was recorded).`);
+    return out;
+}
+export function formatPerformance(ranked, templates, { limit = 20, filter = {} } = {}) {
+    const followers = followerLines(filter);
+    const audience = followers.length ? ['Audience:', ...followers, ''] : [];
+    const missing = unmeasured(filter);
+    if (!ranked.length)
+        return [...audience, `No analytics snapshots yet, so there is nothing to report. ${missing ? `${missing} known post(s) were never measured. ` : ''}`
+                + 'Run analytics_sync to load existing posts and their metrics.'].join('\n');
+    const read = ranked.map(p => p.ts.slice(0, 10)).sort();
+    const out = [...audience,
+        `Coverage: ${ranked.length} of ${ranked.length + missing} known post(s) measured, readings from ${read[0]}${read[0] === read.at(-1) ? '' : ` to ${read.at(-1)}`}.`
+            + (missing ? ` ${missing} never measured and missing below. analytics_sync fills this in, except for posts Instagram has no metrics for (made before the account became a business account).` : ''),
+        '', 'Reach per platform (latest reading of each post):'];
+    const low = [], unknown = [];
+    for (const platform of [...new Set(ranked.map(p => p.platform))]) {
+        const group = ranked.filter(p => p.platform === platform);
+        const known = knownReach(group);
+        const med = median(known);
+        if (med === null)
+            unknown.push(platform);
+        else if (med < MIN_MEDIAN_REACH)
+            low.push(platform);
+        out.push(`  ${platform}: ${group.length} post(s), ${known.length
+            ? `median reach ${med}, best ${Math.max(...known)}, total ${known.reduce((a, b) => a + b, 0)}${known.length < group.length ? ` (reported for ${known.length})` : ''}`
+            : 'reach not reported'}, ${group.reduce((n, p) => n + p.score, 0)} interaction(s)`);
     }
-    else if (platforms.size === 1 && templates.length === 1) {
-        out.push(`Only one template ("${templates[0].platform}/${templates[0].template}") has analytics so far — nothing to compare against yet.`);
-    }
-    else {
-        out.push('By template (avg score, high → low; each platform\'s metrics are a different shape, '
-            + 'so scores only compare within the same platform — never across platforms):');
-        out.push(...templates.map(t => `  ${t.platform}/${t.template} | ${t.posts} post(s) | avg ${t.avg_score} | best: ${t.best_post_id}`));
-        out.push('', 'Small sample — treat as directional, not conclusive.');
+    if (low.length)
+        out.push('', `⚠ Almost nobody is seeing the posts on ${low.join(' and ')} (median reach under ${MIN_MEDIAN_REACH}). That is a distribution problem, not a copy or design`, '  problem: do not draw conclusions about hooks, templates or times from this. First confirm that posts are visible to the public and', '  that the account is eligible for recommendations, then work on getting in front of people.');
+    if (unknown.length)
+        out.push('', `Reach on ${unknown.join(' and ')} is unknown, so this can't tell whether anybody sees those posts. Run analytics_sync for a current reading.`);
+    const shown = ranked.slice(0, limit);
+    out.push('', 'Posts (score = likes, comments, saves, shares and similar; our own comments are not counted):', ...shown.map(p => `  ${p.post_id} | ${p.platform}${p.account ? `/${p.account}` : ''}`
+        + (p.published_at ? ` | ${p.published_at.slice(0, 10)}` : '') + (p.format ? ` | ${p.format}` : '')
+        + (p.template ? ` | template:${p.template}` : p.ambiguousTemplates ? ` | templates:${p.ambiguousTemplates.join('+')} (carousel — not compared)` : '')
+        + ` | reach ${p.reach ?? '?'} | score ${p.score}` + (p.excerpt ? ` | "${p.excerpt}"` : '')));
+    if (ranked.length > shown.length)
+        out.push(`  … ${ranked.length - shown.length} more (raise limit to see them)`);
+    if (templates.length) {
+        const solid = templates.filter(t => t.reach_known >= MIN_POSTS_PER_GROUP && (t.median_reach ?? 0) >= MIN_MEDIAN_REACH);
+        const comparable = [...new Set(solid.map(t => t.platform))].flatMap(p => {
+            const g = solid.filter(t => t.platform === p);
+            return g.length > 1 ? g : [];
+        });
+        out.push('', ...(comparable.length
+            ? ['By template (average score; compare only within one platform, and treat small gaps as noise):',
+                ...comparable.map(t => `  ${t.platform}/${t.template} | ${t.posts} posts | avg ${t.avg_score} | median reach ${t.median_reach}`)]
+            : [`Template comparison withheld: it needs at least 2 templates on one platform with ${MIN_POSTS_PER_GROUP}+ posts each and a median reach of ${MIN_MEDIAN_REACH}+. `
+                    + `Now: ${templates.map(t => `${t.platform}/${t.template} ${t.posts} post(s), reach ${t.median_reach ?? 'not reported'}`).join('; ')}.`]));
     }
     return out.join('\n');
 }

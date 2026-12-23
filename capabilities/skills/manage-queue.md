@@ -2,95 +2,97 @@
 name: manage-queue
 description: >
   Use when the user says "add to queue", "schedule a post", "show my queue",
-  "what's queued", "dispatch this post", "publish queued item", or asks to manage
-  the Honk content queue. The queue is file-backed and persists between sessions.
-  The scheduler (spmc-server/scheduler/index.js) auto-dispatches items when their
-  scheduled_at time arrives — run it as a background process alongside the MCP server.
+  "what's queued", "dispatch this post", "publish queued item", "did my post go
+  out", or asks to manage the Honk content queue.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   mcp_server: honk
 ---
 
 ## Managing the Content Queue
 
-Use queue tools from the `honk` MCP server. All tools work without platform credentials
-(only `queue_dispatch` requires them, at publish time).
+Use the queue tools of the `honk` MCP server.
 
-### Adding to queue
+**Scheduled posts go out only while the Honk scheduler is running.** `queue_add`,
+`queue_list` and `config_doctor` say so when it is not. Pass that on to the user
+plainly; never tell them a post "is scheduled" and leave the warning out.
+
+### Adding
 
 ```
 queue_add(
-  platform: "x" | "instagram" | "tiktok" | "facebook" | "threads" | "bluesky",
+  platform: "instagram" | "facebook" | "threads" | "linkedin" | "x" | "tiktok" | "bluesky",
   content: { /* same fields as the direct posting tool */ },
-  scheduled_at: "2026-06-11T09:00:00Z",  // optional ISO 8601 — prefer a timezone offset
-  account: "brand"                        // optional — omit for default account
+  scheduled_at: "2027-06-11T09:00:00+02:00",  // optional; full date, time and offset
+  account: "brand"                             // see below
 )
 ```
 
-`queue_add` validates the content on the way in (warnings are returned but never
-block queuing). To check separately first, use `content_validate(platform, content)`.
+- **Account.** While a non-default brand is active you must say which account to
+  publish as (`account:"brand"` or `account:"default"`). Ask the user if unsure.
+- **Time.** Partial, relative or past times are refused. Work out the full
+  timestamp yourself and repeat it back to the user in their local time.
+- **Validation.** A post the platform or the brand policy would refuse is not
+  queued. Fix it, or keep it with `draft: true`.
 
-`scheduled_at`: include an explicit timezone (`...Z` or `±HH:MM`). A naive time
-(e.g. `2026-06-11T09:00:00`) is interpreted as the server's local time and the
-response warns you. Use `schedule_check(scheduled_at)` to preview how a timestamp
-normalizes and whether it's already in the past.
+Content by platform:
 
-Examples by platform:
-- X tweet: `content: { text: "hello world" }`
-- X thread: `content: { tweets: ["1/2 first", "2/2 second"] }`
-- Instagram: `content: { image_url: "https://...", caption: "caption #tag" }`
-- Facebook: `content: { message: "text", image_url?: "..." }`
-- Threads: `content: { text: "text", image_url?: "..." }`
-- Bluesky: `content: { text: "text" }`
-- TikTok: `content: { video_url: "https://...", caption: "caption", privacy_level?: "SELF_ONLY" }`
+- Instagram: `{ caption, image_url }` or `{ caption, image_urls: [...], alt_texts: [...] }`, `first_comment?`
+- Facebook: `{ message, image_url? | image_urls? | link_url?, first_comment? }`
+- Threads: `{ text, topic_tag?, image_url? | image_urls? | link_url? }`
+- LinkedIn: `{ text, image_url? | image_urls? | link_url?, link_title?, first_comment? }`
+- X: `{ text }` or `{ tweets: ["…", "…"] }` (text only)
+- Bluesky: `{ text }` (text only)
+- TikTok: `{ video_url, caption, privacy_level? }`
 
 ### Drafts
 
-Save a post without committing to publish it — held for review, **never
-auto-dispatched** (the scheduler only touches `pending`):
+`queue_add(..., draft: true)` keeps a post for review; it is never sent by
+itself. Promote it with `queue_update(id, updates: { status: "pending",
+scheduled_at: "..." })`, or send it now with `queue_dispatch(id)`.
+
+### Viewing
 
 ```
-queue_add(platform, content, draft: true)     // status: "draft"
-queue_list(status: "draft")                    // review your drafts
+queue_list()                       // everything, with account and first words
+queue_list(status: "missed")       // filter by status or platform
+queue_list(id: "q_...")            // one item in full: content, error, result
 ```
 
-When a draft is ready, promote it:
+| Status | Meaning | What to do |
+|---|---|---|
+| `draft` | Held for review | Promote or send |
+| `pending` | Waiting for its time, or for `queue_dispatch` if it has none | Nothing |
+| `dispatched` | Being sent right now | Wait |
+| `published` | Live | Nothing |
+| `failed` | Refused; **not** live, except the listed part of a stopped X thread | Read the error, fix, send again |
+| `missed` | Its time passed while no scheduler was running; **not** sent | Ask the user: new time, send now, or drop |
+| `unknown` | Sent, but the answer was lost; it **may be live** | Look at the platform before anything else |
 
-- `queue_update(id, updates: { status: "pending", scheduled_at: "..." })` — schedule it, or
-- `queue_dispatch(id)` — publish it now.
+### Resolving an `unknown` item
 
-Drafts are the safe staging area for pipeline output before the user signs off.
+Never resend it on a guess; that is how a post ends up published twice.
 
-### Viewing the queue
+1. Check the account (`analytics_sync` lists recent IG, FB and Threads posts), or ask the user to look.
+2. It is live: `queue_update(id, updates: { status: "published" })`.
+3. It is not live: `queue_dispatch(id, force: true)`.
 
-```
-queue_list()                            // all items
-queue_list(status: "pending")           // filter by status
-queue_list(platform: "x")              // filter by platform
-```
-
-Statuses: `draft` (held) · `pending` → `dispatched` → `published` | `failed`
-
-### Updating a queued item
-
-```
-queue_update(id: "q_...", updates: { content: { text: "updated text" } })
-queue_update(id: "q_...", updates: { scheduled_at: "2026-06-12T10:00:00Z" })
-```
-
-### Removing from queue
+### Changing and removing
 
 ```
+queue_update(id: "q_...", updates: { content: { caption: "new text" } })  // other fields stay
+queue_update(id: "q_...", updates: { scheduled_at: "2027-06-12T10:00:00+02:00" })
 queue_remove(id: "q_...")
 ```
 
-### Publishing immediately
+Published items can't be edited. Removing one does not take the post down.
+
+### Publishing now
 
 ```
-queue_dispatch(id: "q_...")
-queue_dispatch(id: "q_...", dry_run: true)   // validate + preview, sends nothing
+queue_dispatch(id: "q_...", dry_run: true)   // check and preview, sends nothing
+queue_dispatch(id: "q_...")                  // publish now, whatever its scheduled time
 ```
 
-Dispatches now regardless of `scheduled_at`. Updates status to `published` on success, `failed` on error. With `dry_run: true` it validates the item and previews without sending (and records a `dry_run` audit entry).
-
-For setup checks and the publish history, see the `content-intelligence` skill (`config_doctor`, `audit_log`).
+Get the user's approval of the exact content first. Setup checks and the publish
+history are in the `content-intelligence` skill (`config_doctor`, `audit_log`).

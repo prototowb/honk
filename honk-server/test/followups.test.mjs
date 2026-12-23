@@ -15,7 +15,9 @@ test('extractPostId maps each supported platform’s raw payload', () => {
   assert.equal(extractPostId('facebook',  { post_id: '222' }), '222');
   assert.equal(extractPostId('facebook',  { id: '333' }), '333');       // fallback
   assert.equal(extractPostId('threads',   { id: '444' }), '444');
-  assert.equal(extractPostId('x',         { id: '555' }), null);        // unsupported
+  assert.equal(extractPostId('x',         { tweets: [{ id: '555' }] }), '555');   // first tweet of a thread
+  assert.equal(extractPostId('bluesky',   { uri: 'at://x' }), 'at://x');
+  assert.equal(extractPostId('tiktok',    { publish_id: 'p' }), null);
   assert.equal(extractPostId('instagram', null), null);
 });
 
@@ -39,7 +41,7 @@ test('schedule creates a future-due job for a supported platform', () => {
   assert.equal(followups.due(Date.now() + followups.DEFAULT_DELAY_MS + 1000).length, 1);
 });
 
-test('runDue fetches due jobs and removes them on success', async () => {
+test('runDue samples a due job, then moves it to the next age', async () => {
   // Fresh, already-due job.
   followups.schedule({ platform: 'threads', raw: { id: 'T1' }, delay: -1000 });
   const calls = [];
@@ -47,8 +49,14 @@ test('runDue fetches due jobs and removes them on success', async () => {
   assert.equal(r.succeeded, 1);
   assert.equal(r.failed, 0);
   assert.deepEqual(calls.at(-1), ['threads', 'T1', '']);
-  // The threads job is gone; the earlier instagram job (not yet due) remains.
-  assert.equal(followups.list().some(j => j.post_id === 'T1'), false);
+  const job = () => followups.list().find(j => j.post_id === 'T1');
+  assert.equal(new Date(job().due_at).getTime(), new Date(job().created_at).getTime() + followups.SAMPLE_AGES_MS[1]);
+  // Offline for weeks: one reading covers the ages that passed.
+  const born = new Date(job().created_at).getTime();
+  await followups.runDue({ now: born + followups.SAMPLE_AGES_MS[2] + 1000, fetch: async () => {} });
+  assert.equal(new Date(job().due_at).getTime(), born + followups.SAMPLE_AGES_MS[3]);
+  await followups.runDue({ now: born + followups.SAMPLE_AGES_MS[3] + 1000, fetch: async () => {} });
+  assert.equal(job(), undefined, 'done after the last age');
 });
 
 test('runDue backs off on failure, then drops after MAX_ATTEMPTS', async () => {

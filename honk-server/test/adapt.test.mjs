@@ -30,7 +30,7 @@ test('notes the media requirement for image/video platforms', () => {
 
 test('defaults to all platforms when none specified', () => {
   const r = adapt('hello world');
-  assert.deepEqual(Object.keys(r.variants).sort(), ['bluesky', 'facebook', 'instagram', 'threads', 'tiktok', 'x']);
+  assert.deepEqual(Object.keys(r.variants).sort(), ['bluesky', 'facebook', 'instagram', 'linkedin', 'threads', 'tiktok', 'x']);
 });
 
 test('reports an unknown platform instead of throwing', () => {

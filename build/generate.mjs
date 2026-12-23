@@ -36,7 +36,7 @@ const GENERATED_HEADER = (cmd) =>
 
 // Map a tool to its category by name — the grouping that lives only in comments
 // in tools.js. Inferred here so it stays single-sourced (no parallel list).
-const PUBLISH_PLATFORMS = ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'bluesky'];
+const PUBLISH_PLATFORMS = ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'linkedin', 'bluesky'];
 
 function categoryOf(name) {
   if (PUBLISH_PLATFORMS.some(p => name.startsWith(p + '_'))) return 'Publishing & status';
@@ -53,7 +53,8 @@ function platformOf(name) {
 
 function limitFor(platform) {
   const t = PLATFORM_SPECS[platform]?.text;
-  return t ? `${t.max} ${t.unit}` : '';
+  // Counting rules like X's are an implementation detail; readers want "characters".
+  return t ? `${t.max} ${t.unit === 'graphemes' ? 'graphemes' : 'chars'}` : '';
 }
 
 function inputs(tool) {
@@ -122,52 +123,40 @@ function renderPluginManifest() {
     author:      { name: typeof pkg.author === 'string' ? pkg.author : pkg.author?.name },
     license:     pkg.license,
     keywords:    pkg.keywords,
+    // Declared here rather than left to the root .mcp.json: that file is also read
+    // as a PROJECT config when this repo is opened directly, where
+    // CLAUDE_PLUGIN_ROOT does not exist (INIT-020). When installed as a plugin,
+    // this same-named entry takes precedence over the root file.
+    mcpServers: {
+      honk: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/honk-server/run.js'] },
+    },
   };
   return JSON.stringify(manifest, null, 2) + '\n';
 }
 
 // ─── Artifact: MCP server configs (.mcp.json + agent + Claude Desktop) ────────
-// One server, three surfaces. All render from the same shape so they can't drift
-// (the "same server, three shapes, one a live defect" problem). The differences
-// are intentional: launch path (plugin var vs absolute vs npx) and whether an
-// env block is present (Claude Code injects creds via ${VAR}; the others self-
-// load from ~/.claude/honk.env at startup, so they carry no env).
+// One server, several surfaces, rendered from one shape so they can't drift. Only
+// the launch path differs. None carries an `env` block: run.js loads
+// ~/.claude/honk.env itself, and a ${VAR} placeholder that isn't set reaches the
+// server as the literal string "${VAR}", which makes a missing credential look
+// configured (INIT-020).
 
-// The 17 credential env keys, single-sourced: every platform's credentials plus
-// every media provider's keys. Adding a platform/provider updates all configs.
-function credentialEnvKeys() {
-  return [
-    ...Object.values(PLATFORM_SPECS).flatMap(s => s.credentials),
-    ...Object.values(MEDIA_PROVIDERS).flat(),
-  ];
-}
-
-function envPlaceholders() {
-  const env = {};
-  for (const k of credentialEnvKeys()) env[k] = '${' + k + '}';
-  return env;
-}
-
-// Shared builder: `command` + `args`, optionally an `env` block, optionally a
-// leading `_comment` (only Claude Desktop's config tolerates unknown keys, and
+// Shared builder: `command` + `args`, optionally a leading `_comment` (only Claude Desktop's config tolerates unknown keys, and
 // it carries manual-setup guidance). JSON files can't hold a DO-NOT-EDIT comment
 // without risking a schema validator, so drift is caught by build:check instead.
-function mcpConfig({ command, args, env, comment }) {
+function mcpConfig({ command, args, comment }) {
   const honk = { command, args };
-  if (env) honk.env = env;
   const out = {};
   if (comment) out._comment = comment;
   out.mcpServers = { honk };
   return JSON.stringify(out, null, 2) + '\n';
 }
 
-// Claude Code plugin: resolves the server path via ${CLAUDE_PLUGIN_ROOT} and
-// injects credentials from the running environment as ${VAR} placeholders.
+// Claude Code, repo opened as a project. The plugin path lives in plugin.json.
 function renderMcpJson() {
   return mcpConfig({
     command: 'node',
-    args: ['${CLAUDE_PLUGIN_ROOT}/honk-server/run.js'],
-    env: envPlaceholders(),
+    args: ['${CLAUDE_PROJECT_DIR:-.}/honk-server/run.js'],
   });
 }
 
@@ -189,7 +178,9 @@ function renderAgentMcpConfig() {
   });
 }
 
-// Claude Desktop: the no-marketplace manual fallback. Uses npx so no clone path;
+// Claude Desktop: the no-marketplace manual fallback. Uses npx so no clone path,
+// with --no because Honk is not on the npm registry: `npx -y honk` would download
+// and run an unrelated package that owns that name;
 // creds self-load from ~/.claude/honk.env. Keeps the setup guidance in _comment.
 function renderClaudeDesktopConfig() {
   return mcpConfig({
@@ -199,8 +190,9 @@ function renderClaudeDesktopConfig() {
       'Windows: %APPDATA%\\Claude\\claude_desktop_config.json',
       'macOS:   ~/Library/Application Support/Claude/claude_desktop_config.json',
       '',
-      "OPTION A — npm (after 'npm install -g honk', or 'npm pack && npm install -g honk-" + pkg.version + ".tgz'):",
-      '  Use the npx block below. Credentials load from ~/.claude/honk.env automatically.',
+      "OPTION A — after 'npm install -g .' from the honk-server folder of a clone:",
+      '  Use the npx block below. Keep --no: Honk is not on the npm registry, and without',
+      '  that flag npx could download an unrelated package with the same name.',
       '',
       'OPTION B — local clone (replace the path with your actual clone location):',
       '  { "command": "node", "args": ["/path/to/honk-server/run.js"] }',
@@ -208,7 +200,7 @@ function renderClaudeDesktopConfig() {
       'Either way, store credentials in ~/.claude/honk.env (see .env.example).',
     ],
     command: 'npx',
-    args: ['-y', 'honk'],
+    args: ['--no', 'honk'],
   });
 }
 
@@ -278,7 +270,7 @@ function resolveTokens(text, where) {
       if (o == null || typeof o.unit !== 'string') {
         throw new Error(`${where}: {{unit:${arg}}} has no string .unit (PLATFORM_SPECS.${arg}.unit)`);
       }
-      return o.unit;
+      return o.unit === 'graphemes' ? 'graphemes' : 'chars';
     }
     // kind === 'tool'
     if (!TOOLS.some(t => t.name === arg)) {
@@ -377,8 +369,15 @@ const ARTIFACTS = [
 // where-to-get-each-token onboarding prose lives in no origin, so a generated
 // file would lose it. A new platform/provider credential added to lib/specs.js
 // or lib/config.js but not documented here fails the build, closing the same
-// drift class (a fourth hand-maintained copy of the key list) the generated MCP
-// configs already close. Base keys only — `__ACCOUNT` variants are illustrative.
+// drift class as a hand-maintained copy of the key list. Base keys only —
+// `ACCOUNT__` variants are illustrative.
+function credentialEnvKeys() {
+  return [
+    ...Object.values(PLATFORM_SPECS).flatMap(s => s.credentials),
+    ...Object.values(MEDIA_PROVIDERS).flat(),
+  ];
+}
+
 function checkEnvExample() {
   const rel  = '.env.example';
   const text = norm(readFileSync(join(ROOT, rel), 'utf8'));

@@ -10,6 +10,59 @@ fixes, major = breaking changes). The version lives once in
 
 ## [Unreleased]
 
+### Changed — behaviour you will notice
+- **Node 22.13 or newer is required** (INIT-021). State moves from JSON files to
+  `~/.honk/honk.db` (built-in SQLite). The first start imports the old files once,
+  keeps the originals, and copies them to `backup-json-…`.
+- **Publishing never guesses the account.** While a non-default brand is active,
+  publish tools and `queue_add` need `account`. Before, the active brand's policy
+  was combined with the default account's credentials.
+- **Overdue posts are held.** More than 2 hours late means `missed`, not sent.
+- **`queue_add` refuses** past, partial or impossible dates, and posts that would be
+  refused when sent (unless `draft: true`). "Friday 9" used to become the year 2001
+  and was published within a minute.
+- **Fields a platform can't use are errors.** Images on X and Bluesky used to be
+  dropped while Honk reported success.
+- **Cards are JPEG and never cut text off.** Text that can't fit is refused.
+
+### Added
+- **LinkedIn** (personal profile): `linkedin_post` and the `post-to-linkedin` skill.
+  Built from the official docs; not yet tried with a real account.
+- **Threads:** `topic_tag`, carousels, link cards, replies, and automatic token renewal.
+- **Facebook:** several photos per post, and link cards. **Instagram:** up to 20 slides.
+- **`analytics_sync`:** followers, recent posts and fresh metrics in one call,
+  including posts not made with Honk.
+- **Post history:** the text of every published post is kept (before, only a hash).
+- **Metrics at 24 h, 3, 7 and 28 days**, and daily follower counts, while the scheduler runs.
+- **Card templates** `cover`, `stat`, `list`, `quote`, `code`, `cta`; whole carousels in
+  one call (`slides`); `preview: true` shows the result without uploading.
+- **Autostart** on Windows without admin rights: `npm run autostart`.
+- Queue items can be viewed in full (`queue_list id`), and tools warn when no scheduler runs.
+
+### Fixed
+- **The performance report hid what it didn't know** (INIT-025). It left out posts that were
+  never measured without saying so, showed unknown reach as 0, and with `account` set it
+  dropped every reading taken with the default credentials. It now states how many known
+  posts are covered and how old the readings are. `account: "default"` no longer
+  means "all"; it equals the named account when both are the same page.
+- **Posts not made through Honk were never measured** unless someone ran `analytics_sync`. The
+  daily sync now reads new posts daily and older ones monthly (INIT-025).
+- **Honk did not start in Claude Code** when the repo was opened as a project: the launch
+  config relied on `CLAUDE_PLUGIN_ROOT`, which only exists for installed plugins (INIT-020).
+- **Double posts:** two schedulers, a slow tick, or a second `queue_dispatch` could each
+  send the same item. Items are now claimed atomically.
+- **Live posts recorded as failed:** timeouts after sending are now `unknown`, looked up
+  on the platform, and never resent on their own. An X thread that stops midway continues
+  where it stopped.
+- **Lost writes** when the server and the scheduler saved at the same time.
+- **Performance report counted Honk's own first comment as engagement** and named a "best"
+  template from posts nobody had seen.
+- Facebook views were never requested; Instagram's intermittent image error (9004) is retried.
+- A brand's required disclosure was skipped when its name was typed in different case.
+- Error messages could show Meta tokens, while harmless text was cut out of the audit log.
+- `media_upload` checks a file's content and refuses anything that isn't an image or video.
+- `start.js` left scheduler processes behind when the client closed.
+
 ### Added
 - **Output performance rollup** (INIT-016, tools 34→35) — `analytics_performance`
   joins stored analytics snapshots to the asset registry's template usage

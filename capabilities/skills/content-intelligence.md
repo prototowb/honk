@@ -6,11 +6,11 @@ description: >
   versions", "check my Honk setup", "which platforms are configured", "show the
   audit log", "what did we publish", "check this schedule time", "when should I
   post", "best time to post", "start a brief", "walk me through a post", "are we
-  rate limited", or "fetch analytics".
+  rate limited", "how are we doing", "what's working", or "fetch analytics".
   Credential-free content prep, validation, and introspection tools on the honk
   MCP server — use them before and around publishing.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   mcp_server: honk
 ---
 
@@ -128,16 +128,12 @@ brand_voice(action: "use", account: "acme") // set the active account
 brand_voice(action: "clone", account: "acme", to: "acme-eu")  // copy a kit as a starting point
 ```
 
-`use` sets the **active account** that read tools default to (`brand_voice get`,
-`brand_schema` with no `account`), so you don't restate it while working on one
-brand. **Only those read tools follow the active pointer.** Everything that
-produces brand-specific output stays explicit: when a non-default account is
-active, pass `account:` to **`media_compose`** and **`link_tag`** too (they read
-the *default* account otherwise — you'd get default-brand visuals/UTMs), and to
-every **publish** call — and confirm the brand with the user (there is no
-un-publish). Credentials are per account via `KEY__ACCOUNT` env vars (see
-`config_doctor`); `list` unions brand kits with credentialed accounts so you see
-the whole picture.
+`use` sets the **active brand**. Everything that reads or prepares (`brand_voice
+get`, `content_check`, `link_tag`, `media_compose`, …) then uses that brand when you
+pass no `account`. **Publishing never guesses:** while a non-default brand is active,
+the publish tools and `queue_add` refuse to run without `account:"<brand>"` or
+`account:"default"`. The account you name decides the credentials *and* the policy.
+Confirm it with the user; there is no un-publish.
 
 ### Asset registry (media reuse + rights)
 
@@ -177,7 +173,7 @@ Existing query params and the fragment are preserved. Set the defaults once via
 ### Validate before publishing
 
 ```
-content_validate(platform: "x" | "instagram" | "tiktok" | "facebook" | "threads" | "bluesky",
+content_validate(platform: "x" | "instagram" | "tiktok" | "facebook" | "threads" | "linkedin" | "bluesky",
                  content: { /* same fields as the posting tool */ }, account?, sponsored?)
 ```
 
@@ -220,7 +216,7 @@ content_adapt(text: "<source text>", platforms?: ["x", "bluesky", ...])
 Fits the source to each platform's hard limits: a long post auto-splits into an
 in-limit X thread, Bluesky is grapheme-truncated, etc. Returns ready-to-post
 `content` per platform plus warnings. **Deterministic length-fitting only** — you
-still rewrite tone, hashtags, and per-channel voice. Omit `platforms` for all six.
+still rewrite tone, hashtags, and per-channel voice. Omit `platforms` for all.
 
 **One-call final review:** `content_check(platform, content, account?, sponsored?,
 scheduled_at?)` runs every deterministic gate at once — platform rules + brand
@@ -250,7 +246,7 @@ Use it first when a publish fails or you're unsure a platform is ready.
 ### Read the audit trail
 
 ```
-audit_log(platform?, status?: "published" | "failed" | "dry_run", source?: "direct" | "queue" | "scheduler", limit?)
+audit_log(platform?, status?: "published" | "failed" | "unknown" | "dry_run", source?: "direct" | "queue" | "scheduler", limit?)
 ```
 
 Every publish, failure, and dry-run is recorded with timestamp, platform, account,
@@ -273,39 +269,42 @@ best_time(platform, count?, account?)
 ```
 
 Returns ranked posting windows for a platform — day + audience-local time, each
-with a short rationale. Use it when the user asks when to post or hands you a
-draft without a time. It's a research-backed baseline today (it will fold in the
-account's own analytics once enough history accrues), so present it as guidance,
-not gospel. To act on a suggestion, schedule it with `queue_add(scheduled_at:
+with a short rationale. These are general industry windows, not this account's own
+data; say so. Timing matters little while an account has almost no reach. To act on a suggestion, schedule it with `queue_add(scheduled_at:
 ...)` using an **explicit timezone offset** (then `schedule_check` to confirm the
 instant).
 
-### Observability
+### How are we doing?
 
 ```
-rate_limits()                                   // HTTP 429s observed per platform
-analytics_fetch(platform: "instagram" | "facebook" | "threads", post_id: "...")
-analytics_report(platform?, post_id?, limit?)   // stored engagement snapshots, most recent first
-analytics_performance(platform?, account?, limit?)  // ranked rollup + template comparison
+analytics_sync(platform?, account?)          // followers, recent posts and fresh metrics, from the platforms
+analytics_performance(platform?, account?)   // the summary: audience, reach, posts
+analytics_report(platform?, post_id?)        // raw readings over time
+analytics_fetch(platform, post_id)           // one post
+rate_limits()                                // HTTP 429s seen per platform
 ```
 
-Instagram and Facebook analytics are **live-verified** (INIT-010/011: real
-`account_info` + insights calls, a full publish→follow-up→snapshot loop drained
-end-to-end). Threads analytics are shipped but **descoped indefinitely** — no
-credentials, revisit only on explicit user request. X/TikTok/Bluesky analytics
-are not supported by their APIs at the current access tier. `rate_limits` is
-observational only — it does not yet gate sending.
+Run `analytics_sync` first, then read `analytics_performance`. Metrics exist for
+Instagram, Facebook and Threads. LinkedIn (personal), X, TikTok and Bluesky have none here.
 
-**Auto-follow-up:** after any real publish to IG/FB/Threads, the server queues a
-metrics fetch ~24h later (so a post has time to accumulate engagement). The
-**scheduler** must be running (`start.js`) to drain it — `run.js` alone schedules
-the job but won't fetch. Read the results later with `analytics_report`.
+**Check the coverage line first.** It says how many known posts have a reading and
+how old the readings are. Say so when posts are missing, and never report unknown
+reach (`?`, "not reported") as zero.
 
-**Performance rollup:** `analytics_performance` joins the stored snapshots to the
-asset registry's template usage (by post_id) so you can see which post — and
-which `media_compose` template — is actually converting, ranked by an engagement
-score (non-exposure metrics only; reach/views/impressions are excluded because
-they measure exposure, not response). Comparisons never cross platforms (their
-metric sets aren't the same shape), and stay directional until enough posts
-accrue. Use it when the user asks "what's working" instead of hand-reading
-`analytics_report` + `asset_list` separately.
+**Answer honestly from small numbers.** The report leaves out template comparisons
+until there is enough data, and says when reach is too low to learn anything. Then
+the problem is distribution, not wording: don't explain results with hooks,
+templates or posting times, and don't call a post that reached 3 people the "best"
+one. Useful next steps, in this order:
+
+1. Can the public see the posts? Open one while logged out. A Meta app still in
+   Development mode can keep Facebook posts hidden from everyone but the app's team.
+2. Is the account eligible for recommendations? Instagram → Settings → Account Status.
+3. Is there anything of the author's own in the posts? See `content-craft` §1.
+4. Is the account taking part? At this size, replying to others brings more people
+   than publishing does.
+
+While the **scheduler** runs, each IG, FB and Threads post is measured at 24 hours,
+3, 7 and 28 days. Once a day it also records followers and measures the recent
+posts not made with Honk (new ones daily, older ones monthly). Without it,
+`analytics_sync` reads the current state on request.

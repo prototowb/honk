@@ -5,15 +5,16 @@
 export const PLATFORM_SPECS = {
     x: {
         label: 'X (Twitter)',
-        text: { field: 'text', max: 280, unit: 'chars', required: true },
+        // Text only: the adapter can't upload media yet, and accepting an image_url
+        // here used to publish without the image while reporting success (INIT-021).
+        text: { field: 'text', max: 280, unit: 'weighted', required: true },
         thread: { field: 'tweets', perItemMax: 280 },
-        media: { field: 'image_url', kind: 'image', required: false },
         credentials: ['X_API_KEY', 'X_API_SECRET', 'X_ACCESS_TOKEN', 'X_ACCESS_TOKEN_SECRET'],
     },
     instagram: {
         label: 'Instagram',
         text: { field: 'caption', max: 2200, unit: 'chars', required: true },
-        media: { field: 'image_url', kind: 'image', required: true, carousel: { field: 'image_urls', min: 2, max: 10 } },
+        media: { field: 'image_url', kind: 'image', required: true, carousel: { field: 'image_urls', min: 2, max: 20 } },
         // Image alt text (ALPHA-014) via the /media container `alt_text` field; a
         // first comment (ALPHA-015) via the /{media}/comments edge after publish.
         altText: true,
@@ -24,12 +25,14 @@ export const PLATFORM_SPECS = {
         label: 'TikTok',
         text: { field: 'caption', max: 2200, unit: 'chars', required: true },
         media: { field: 'video_url', kind: 'video', required: true },
+        extraFields: ['privacy_level'],
         credentials: ['TIKTOK_ACCESS_TOKEN'],
     },
     facebook: {
         label: 'Facebook',
         text: { field: 'message', max: 63206, unit: 'chars', required: true },
-        media: { field: 'image_url', kind: 'image', required: false },
+        media: { field: 'image_url', kind: 'image', required: false, carousel: { field: 'image_urls', min: 2, max: 10 } },
+        extraFields: ['link_url'],
         // Photo alt text (ALPHA-014) via the /photos `alt_text_custom` field —
         // UNVERIFIED live (it did not read back off the photo in testing; may need a
         // fuller-scoped token or a two-step set). First comment (ALPHA-015) via the
@@ -41,12 +44,21 @@ export const PLATFORM_SPECS = {
     },
     threads: {
         label: 'Threads',
-        text: { field: 'text', max: 500, unit: 'chars', required: true },
-        media: { field: 'image_url', kind: 'image', required: false },
-        // Image alt text (ALPHA-014) via the IMAGE container `alt_text` param.
-        // Unverified against the live API (no Threads credentials yet).
+        text: { field: 'text', max: 500, unit: 'threads', required: true },
+        media: { field: 'image_url', kind: 'image', required: false, carousel: { field: 'image_urls', min: 2, max: 20 } },
+        extraFields: ['topic_tag', 'link_url', 'reply_to_id', 'reply_control'],
         altText: true,
         credentials: ['THREADS_USER_ID', 'THREADS_ACCESS_TOKEN'],
+    },
+    linkedin: {
+        label: 'LinkedIn',
+        // 3000 is LinkedIn's help-center figure; the API docs state no number.
+        text: { field: 'text', max: 3000, unit: 'chars', required: true },
+        media: { field: 'image_url', kind: 'image', required: false, carousel: { field: 'image_urls', min: 2, max: 20 } },
+        extraFields: ['link_url', 'link_title'],
+        altText: true,
+        firstComment: true,
+        credentials: ['LINKEDIN_ACCESS_TOKEN'],
     },
     bluesky: {
         label: 'Bluesky',
@@ -60,30 +72,43 @@ export const PLATFORMS = Object.keys(PLATFORM_SPECS);
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
     : null;
-export function measure(str, unit = 'chars') {
-    const s = str ?? '';
-    if (unit === 'graphemes' && segmenter) {
-        let n = 0;
-        for (const _ of segmenter.segment(s))
-            n++;
-        return n;
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
+const URL_RE = /https?:\/\/\S+/g;
+// X counts these ranges as 1 and everything else (CJK, etc.) as 2.
+const isLight = (cp) => cp <= 4351 || (cp >= 8192 && cp <= 8205) || (cp >= 8208 && cp <= 8223) || (cp >= 8242 && cp <= 8247);
+function clusters(s) {
+    return segmenter ? [...segmenter.segment(s)].map(x => x.segment) : [...s];
+}
+function clusterCost(g, unit) {
+    switch (unit) {
+        case 'graphemes': return 1;
+        case 'weighted': return EMOJI.test(g) ? 2 : [...g].reduce((n, ch) => n + (isLight(ch.codePointAt(0)) ? 1 : 2), 0);
+        case 'threads': return EMOJI.test(g) ? Buffer.byteLength(g, 'utf8') : [...g].length;
+        default: return [...g].length;
     }
-    return [...s].length;
+}
+export function measure(str, unit = 'chars') {
+    let s = str ?? '';
+    if (unit === 'chars')
+        return [...s].length;
+    let n = 0;
+    // Every link is shortened to 23 characters on X, whatever its length.
+    if (unit === 'weighted')
+        s = s.replace(URL_RE, () => { n += 23; return ''; });
+    for (const g of clusters(s))
+        n += clusterCost(g, unit);
+    return n;
 }
 // First `max` units of a string, never splitting a grapheme cluster.
 export function sliceUnits(str, max, unit = 'chars') {
-    const s = str ?? '';
-    if (unit === 'graphemes' && segmenter) {
-        let out = '', n = 0;
-        for (const seg of segmenter.segment(s)) {
-            if (n >= max)
-                break;
-            out += seg.segment;
-            n++;
-        }
-        return out;
+    let out = '', n = 0;
+    for (const g of clusters(str ?? '')) {
+        n += clusterCost(g, unit);
+        if (n > max)
+            break;
+        out += g;
     }
-    return [...s].slice(0, max).join('');
+    return out;
 }
 // Greedily pack words into chunks of at most `max` units, preferring word
 // boundaries. A single word longer than `max` is hard-split.
@@ -108,7 +133,7 @@ export function splitIntoChunks(text, max, unit = 'chars') {
         else {
             let rest = word;
             while (measure(rest, unit) > max) {
-                const head = sliceUnits(rest, max, unit);
+                const head = sliceUnits(rest, max, unit) || clusters(rest)[0];
                 chunks.push(head);
                 rest = rest.slice(head.length);
             }

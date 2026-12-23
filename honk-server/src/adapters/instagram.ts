@@ -1,146 +1,126 @@
-import { fetchWithTimeout as fetch } from '../lib/http.js';
 import { env } from '../lib/env.js';
+import { GraphError, flattenInsights, graphGet, graphPost, retry, sleep } from '../lib/graph.js';
+import type { AccountStats, ProfileResult, RemotePost } from '../lib/graph.js';
 
-const BASE = 'https://graph.facebook.com/v19.0';
+const creds = (account: string) => ({
+  user:  env('INSTAGRAM_USER_ID', account)!,
+  token: env('INSTAGRAM_ACCESS_TOKEN', account)!,
+});
 
-interface WaitOptions { tries?: number; delayMs?: number }
+// Creating a container publishes nothing, so it is safe to repeat. Instagram
+// intermittently fails to download a perfectly good image (code 9004): on
+// 2026-08-05 the same carousel failed and then succeeded unchanged 54s later.
+const containerRetryable = (e: unknown) =>
+  e instanceof GraphError ? e.transient || e.code === 9004 || e.code === 9007
+  : (e as Error).name === 'TimeoutError' || (e as Error).message === 'fetch failed';
 
-// A freshly-created image container isn't immediately publishable — Instagram
-// fetches and processes the image asynchronously. Calling media_publish too
-// early returns code 9007 / subcode 2207027 ("media can't be published yet").
-// Poll status_code until FINISHED before publishing (Meta-recommended flow).
-async function waitForContainer(creationId: string, accessToken: string, { tries = 12, delayMs = 3000 }: WaitOptions = {}): Promise<void> {
+function createContainer(label: string, user: string, token: string, body: Record<string, unknown>): Promise<string> {
+  return retry(async () => (await graphPost<{ id: string }>(label, `${user}/media`, body, token)).id, containerRetryable);
+}
+
+// Instagram processes media asynchronously; publishing too early fails (9007).
+async function waitForContainer(id: string, token: string, { tries = 30, delayMs = 3000 } = {}): Promise<void> {
+  let last = 'no answer';
   for (let i = 0; i < tries; i++) {
-    const res = await fetch(
-      `${BASE}/${creationId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`,
-    );
-    if (res.ok) {
-      const { status_code: code } = await res.json() as { status_code: string };
-      if (code === 'FINISHED') return;
-      if (code === 'ERROR' || code === 'EXPIRED')
-        throw new Error(`IG container processing ${code}`);
+    try {
+      const { status_code, status } = await graphGet<{ status_code: string; status?: string }>('IG container status', id, { fields: 'status_code,status' }, token);
+      if (status_code === 'FINISHED') return;
+      if (status_code === 'ERROR' || status_code === 'EXPIRED') throw new Error(`IG container ${status_code}: ${status ?? 'no detail given'}`);
+      last = status_code;
+    } catch (e) {
+      // An expired token or bad id won't fix itself: report it, don't wait it out.
+      if (!containerRetryable(e)) throw e;
+      last = (e as Error).message;
     }
-    if (i < tries - 1) await new Promise(r => setTimeout(r, delayMs));
+    if (i < tries - 1) await sleep(delayMs);
   }
-  throw new Error(`IG container still processing after ${tries} checks — try again shortly`);
+  throw new Error(`IG container was not ready after ${tries} checks (last: ${last}). Nothing was published.`);
+}
+
+// 9007 means "not ready yet", i.e. definitely not published, so it can be
+// repeated. Any unclear outcome surfaces as UnknownOutcomeError instead.
+async function publishContainer(user: string, token: string, creationId: string): Promise<{ id: string }> {
+  await waitForContainer(creationId, token);
+  return retry(
+    () => graphPost<{ id: string }>('IG publish', `${user}/media_publish`, { creation_id: creationId }, token, { commit: true }),
+    e => e instanceof GraphError && e.code === 9007,
+  );
 }
 
 export async function post(imageUrl: string, caption: string, account = '', opts: { alt_text?: string } = {}): Promise<{ id: string }> {
-  const igUserId    = env('INSTAGRAM_USER_ID', account)!;
-  const accessToken = env('INSTAGRAM_ACCESS_TOKEN', account)!;
-
-  const containerRes = await fetch(`${BASE}/${igUserId}/media`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      image_url: imageUrl,
-      caption,
-      ...(opts.alt_text ? { alt_text: opts.alt_text } : {}),
-      access_token: accessToken,
-    }),
+  const { user, token } = creds(account);
+  const creationId = await createContainer('IG container', user, token, {
+    image_url: imageUrl, caption, ...(opts.alt_text ? { alt_text: opts.alt_text } : {}),
   });
-  if (!containerRes.ok)
-    throw new Error(`IG container ${containerRes.status}: ${await containerRes.text()}`);
-
-  const { id: creationId } = await containerRes.json() as { id: string };
-
-  await waitForContainer(creationId, accessToken);
-
-  const publishRes = await fetch(`${BASE}/${igUserId}/media_publish`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ creation_id: creationId, access_token: accessToken }),
-  });
-  if (!publishRes.ok)
-    throw new Error(`IG publish ${publishRes.status}: ${await publishRes.text()}`);
-
-  return publishRes.json() as Promise<{ id: string }>;
+  return publishContainer(user, token, creationId);
 }
 
 export async function postCarousel(imageUrls: string[], caption: string, account = '', opts: { alt_texts?: string[] } = {}): Promise<{ id: string; children: number }> {
-  const igUserId    = env('INSTAGRAM_USER_ID', account)!;
-  const accessToken = env('INSTAGRAM_ACCESS_TOKEN', account)!;
-  const altTexts    = Array.isArray(opts.alt_texts) ? opts.alt_texts : [];
+  const { user, token } = creds(account);
+  const altTexts = Array.isArray(opts.alt_texts) ? opts.alt_texts : [];
 
   const children: string[] = [];
-  for (let i = 0; i < imageUrls.length; i++) {
-    const imageUrl = imageUrls[i];
-    const childRes = await fetch(`${BASE}/${igUserId}/media`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image_url: imageUrl,
-        is_carousel_item: true,
-        ...(altTexts[i] ? { alt_text: altTexts[i] } : {}),
-        access_token: accessToken,
-      }),
-    });
-    if (!childRes.ok)
-      throw new Error(`IG carousel child ${childRes.status}: ${await childRes.text()}`);
-    children.push(((await childRes.json()) as { id: string }).id);
-  }
+  for (const [i, image_url] of imageUrls.entries())
+    children.push(await createContainer(`IG carousel slide ${i + 1}`, user, token, {
+      image_url, is_carousel_item: true, ...(altTexts[i] ? { alt_text: altTexts[i] } : {}),
+    }));
+  for (const id of children) await waitForContainer(id, token);
 
-  const parentRes = await fetch(`${BASE}/${igUserId}/media`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ media_type: 'CAROUSEL', children: children.join(','), caption, access_token: accessToken }),
+  const creationId = await createContainer('IG carousel container', user, token, {
+    media_type: 'CAROUSEL', children: children.join(','), caption,
   });
-  if (!parentRes.ok)
-    throw new Error(`IG carousel container ${parentRes.status}: ${await parentRes.text()}`);
-
-  const { id: creationId } = await parentRes.json() as { id: string };
-
-  await waitForContainer(creationId, accessToken);
-
-  const publishRes = await fetch(`${BASE}/${igUserId}/media_publish`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ creation_id: creationId, access_token: accessToken }),
-  });
-  if (!publishRes.ok)
-    throw new Error(`IG carousel publish ${publishRes.status}: ${await publishRes.text()}`);
-
-  return { ...(await publishRes.json() as { id: string }), children: children.length };
+  return { ...await publishContainer(user, token, creationId), children: children.length };
 }
 
 export async function comment(mediaId: string, message: string, account = ''): Promise<unknown> {
-  const accessToken = env('INSTAGRAM_ACCESS_TOKEN', account)!;
-  const res = await fetch(`${BASE}/${mediaId}/comments`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, access_token: accessToken }),
-  });
-  if (!res.ok) throw new Error(`IG comment ${res.status}: ${await res.text()}`);
-  return res.json();
+  return graphPost('IG comment', `${mediaId}/comments`, { message }, creds(account).token);
 }
 
-interface ProfileResult { platform: string; id: string; handle: string | null; name: string | null; icon_url: string | null }
-
 export async function getProfile(account = ''): Promise<ProfileResult> {
-  const igUserId    = env('INSTAGRAM_USER_ID', account)!;
-  const accessToken = env('INSTAGRAM_ACCESS_TOKEN', account)!;
-
-  const res = await fetch(`${BASE}/${igUserId}?fields=username,name,profile_picture_url&access_token=${accessToken}`);
-  if (!res.ok) throw new Error(`IG profile ${res.status}: ${await res.text()}`);
-
-  const j = await res.json() as { id?: string; username?: string; name?: string; profile_picture_url?: string };
+  const { user, token } = creds(account);
+  const j = await graphGet<{ id?: string; username?: string; name?: string; profile_picture_url?: string; followers_count?: number }>(
+    'IG profile', user, { fields: 'username,name,profile_picture_url,followers_count' }, token);
   return {
-    platform: 'instagram',
-    id:       j.id ?? igUserId,
-    handle:   j.username ? `@${j.username}` : null,
-    name:     j.name ?? null,
-    icon_url: j.profile_picture_url ?? null,
+    platform: 'instagram', id: j.id ?? user,
+    handle: j.username ? `@${j.username}` : null, name: j.name ?? null,
+    icon_url: j.profile_picture_url ?? null, followers: j.followers_count ?? null,
   };
 }
 
-export async function getMetrics(mediaId: string, account = ''): Promise<Record<string, unknown>> {
-  const accessToken = env('INSTAGRAM_ACCESS_TOKEN', account)!;
-  const metrics = 'reach,likes,comments,saved,shares';
-  const res = await fetch(`${BASE}/${mediaId}/insights?metric=${metrics}&access_token=${accessToken}`);
-  if (!res.ok) throw new Error(`IG insights ${res.status}: ${await res.text()}`);
+export async function getAccountStats(account = ''): Promise<AccountStats> {
+  const { user, token } = creds(account);
+  const j = await graphGet<{ followers_count?: number; follows_count?: number; media_count?: number }>(
+    'IG account', user, { fields: 'followers_count,follows_count,media_count' }, token);
+  return { followers: j.followers_count ?? null, metrics: { follows: j.follows_count, posts: j.media_count } };
+}
 
-  const json = await res.json() as { data?: Array<{ name: string; values?: Array<{ value: unknown }>; total_value?: { value: unknown } }> };
-  const out: Record<string, unknown> = {};
-  for (const d of json.data ?? []) out[d.name] = d.values?.[0]?.value ?? d.total_value?.value;
+interface MediaNode {
+  id: string; caption?: string; media_type?: string; media_product_type?: string; permalink?: string; timestamp: string;
+  username?: string; comments?: { data?: Array<{ username?: string }> };
+}
+const ownComments = (m: MediaNode) => (m.comments?.data ?? []).filter(c => c.username && c.username === m.username).length;
+
+export async function listRecent(account = '', limit = 50): Promise<RemotePost[]> {
+  const { user, token } = creds(account);
+  const j = await graphGet<{ data?: MediaNode[] }>('IG media list', `${user}/media`,
+    { fields: 'id,caption,media_type,media_product_type,permalink,timestamp,username,comments{username}', limit: String(limit) }, token);
+  return (j.data ?? []).map(m => ({
+    post_id: m.id, text: m.caption ?? '', permalink: m.permalink ?? null,
+    format: m.media_type === 'CAROUSEL_ALBUM' ? 'carousel' : m.media_type === 'VIDEO' ? 'video' : 'image',
+    published_at: new Date(m.timestamp).toISOString(), own_comments: ownComments(m),
+  }));
+}
+
+export async function getMetrics(mediaId: string, account = ''): Promise<Record<string, unknown>> {
+  const { token } = creds(account);
+  const insights = (metric: string) => graphGet<{ data?: [] }>('IG insights', `${mediaId}/insights`, { metric }, token);
+  // follows/profile_visits exist for feed posts but not Reels, and one unsupported
+  // name fails the whole call, so fall back to the set every type supports.
+  const j = await insights('views,reach,likes,comments,saved,shares,follows,profile_visits')
+    .catch(e => { if (e instanceof GraphError && e.code === 100) return insights('views,reach,likes,comments,saved,shares'); throw e; });
+  const out = flattenInsights(j.data);
+  // Our own source comment is not engagement.
+  const m = await graphGet<MediaNode>('IG media', mediaId, { fields: 'username,comments{username}' }, token);
+  out.own_comments = ownComments(m);
   return out;
 }

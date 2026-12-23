@@ -1,7 +1,7 @@
 {
   "name": "honk",
   "version": "1.0.0",
-  "description": "Honk — AI-native MCP server for X, Instagram, TikTok, Facebook, Threads, and Bluesky",
+  "description": "Honk — AI-native MCP server for Instagram, Facebook, Threads, LinkedIn, X, TikTok, and Bluesky",
   "author": {
     "name": "towb"
   },
@@ -16,8 +16,17 @@
     "tiktok",
     "facebook",
     "threads",
+    "linkedin",
     "bluesky",
     "ai-native",
     "queue"
-  ]
+  ],
+  "mcpServers": {
+    "honk": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/honk-server/run.js"
+      ]
+    }
+  }
 }

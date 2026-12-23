@@ -158,10 +158,20 @@ function load() {
 function save(data) {
     writeJsonAtomic(file(), data);
 }
-function key(account) { return account || '_default'; }
+// Account names are case-insensitive everywhere: credentials already were, and a
+// profile saved as "Brand" but looked up as "brand" silently returned no policy,
+// which switched off its required disclosures (INIT-021). An existing key keeps
+// the spelling the user gave it.
+function key(account, all) {
+    const name = (account || '').trim();
+    if (!name || name.toLowerCase() === 'default')
+        return '_default';
+    return Object.keys(all).find(k => k.toLowerCase() === name.toLowerCase()) ?? name;
+}
 // The stored profile for an account, or null if none is set.
 export function get(account = '') {
-    return load()[key(account)] || null;
+    const all = load();
+    return all[key(account, all)] || null;
 }
 // The stored profile or the empty skeleton — never null.
 export function getOrEmpty(account = '') {
@@ -171,14 +181,14 @@ export function getOrEmpty(account = '') {
 // scalars replace. Pass replace:true to overwrite the profile wholesale.
 export function set(patch, account = '', { replace = false } = {}) {
     const all = load();
-    const k = key(account);
+    const k = key(account, all);
     all[k] = replace ? patch : deepMerge((all[k] || emptyProfile()), patch);
     save(all);
     return all[k];
 }
 export function clear(account = '') {
     const all = load();
-    const k = key(account);
+    const k = key(account, all);
     const existed = k in all;
     delete all[k];
     save(all);
@@ -210,14 +220,14 @@ export function clone(from = '', to) {
     if (!target)
         throw new Error('clone needs a target account name (`to`).');
     const all = load();
-    const src = all[key(from)];
+    const src = all[key(from, all)];
     if (!src)
         throw new Error(`No brand profile to clone for ${from ? `'${from}'` : 'the default account'}.`);
-    if (all[key(target)])
+    if (all[key(target, all)])
         throw new Error(`Account '${target}' already has a profile — clear it first or pick another name.`);
-    all[key(target)] = JSON.parse(JSON.stringify(src));
+    all[target] = JSON.parse(JSON.stringify(src));
     save(all);
-    return all[key(target)];
+    return all[target];
 }
 function deepMerge(base, patch) {
     if (patch === null || typeof patch !== 'object' || Array.isArray(patch))

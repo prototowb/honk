@@ -46,6 +46,14 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   check('content_validate flags an over-limit tweet', /280|exceed|too long|invalid/i.test(text(r2)));
 }
 
+// media_compose — renders locally; preview uploads nothing.
+{
+  const slides = [{ headline: 'One' }, { template: 'square-news', headline: 'Two' }];
+  const r = await client.callTool({ name: 'media_compose', arguments: { preview: true, template: 'square-dark', slides } });
+  check('media_compose applies a shared template to slides', !r.isError && /1080×1080/.test(text(r)));
+  check('media_compose returns the picture', r.content.some(c => c.type === 'image'));
+}
+
 // content_adapt — pure.
 {
   const r = await client.callTool({ name: 'content_adapt', arguments: { text: 'Launch day is here. '.repeat(40), platforms: ['x', 'bluesky'] } });
@@ -172,7 +180,9 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   // Dispatch-time policy gate (INIT-005): a sponsored post queued without its
   // disclosure is blocked when dispatched, not only at the direct tools. The gate
   // fires before any network call, so this is deterministic without credentials.
-  const q = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true } });
+  const q = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true, draft: true } });
+  const refused = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true } });
+  check('queue_add refuses a post that could not be sent', refused.isError && /Not queued/.test(text(refused)));
   const qid = (text(q).match(/ID:\s*(\S+)/) || [])[1];
   const disp = await client.callTool({ name: 'queue_dispatch', arguments: { id: qid } });
   check('queue_dispatch blocks a sponsored post missing its disclosure',
@@ -267,6 +277,14 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   check('queue_add returns an id', !!id);
   const list = await client.callTool({ name: 'queue_list', arguments: {} });
   check('queue_list shows the item', text(list).includes(id));
+  const full = await client.callTool({ name: 'queue_list', arguments: { id } });
+  check('queue_list id shows the full item', /content:/.test(text(full)) && /queued/.test(text(full)));
+  const past = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'late' }, scheduled_at: '2020-01-01T00:00:00Z' } });
+  check('queue_add refuses a past time', past.isError && /in the past/.test(text(past)));
+  const sched = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'later' }, scheduled_at: '2099-01-01T00:00:00Z' } });
+  check('queue_add says when no scheduler is running', !sched.isError && /scheduler is not running/i.test(text(sched)));
+  const bad = await client.callTool({ name: 'queue_update', arguments: { id, updates: { post_id: 'x' } } });
+  check('queue_update refuses fields it does not own', bad.isError && /Can't update post_id/.test(text(bad)));
   if (id) await client.callTool({ name: 'queue_remove', arguments: { id } });
 }
 
