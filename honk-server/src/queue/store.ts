@@ -20,10 +20,11 @@ function uid(): string {
   return `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function add(platform: string, content: Record<string, unknown>, scheduledAt: string | null = null, account = '', status: QueueStatus = 'pending', sponsored = false): QueueItem {
+export function add(platform: string, content: Record<string, unknown>, scheduledAt: string | null = null, account = '', status: QueueStatus = 'pending', sponsored = false,
+  { campaign = null, recycled_from = null }: { campaign?: string | null; recycled_from?: string | null } = {}): QueueItem {
   const id = uid();
-  run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-    id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString());
+  run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at, campaign, recycled_from) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString(), campaign, recycled_from);
   return get(id);
 }
 
@@ -73,7 +74,12 @@ export function edit(id: string, changes: QueueEdit): QueueItem {
     for (const [k, v] of Object.entries(changes.content ?? {})) {
       if (v === null) delete content[k]; else content[k] = v;
     }
-    const status = changes.status ?? item.status;
+    // Campaign items are approved together, as shown (lib/campaigns.ts). A change
+    // to an approved one makes it a draft again.
+    if (item.campaign && changes.status === 'pending')
+      throw new Error(`${id} belongs to campaign "${item.campaign}". Approve it with campaign(action:"approve"), or send just this one with queue_dispatch.`);
+    const changed = (['content', 'scheduled_at', 'account', 'sponsored'] as const).some(k => changes[k] !== undefined);
+    const status = changes.status ?? (item.campaign && item.status === 'pending' && changed ? 'draft' : item.status);
     run(`UPDATE queue SET content = ?, scheduled_at = ?, account = ?, sponsored = ?, status = ?,
            error = CASE WHEN ? THEN NULL ELSE error END,
            published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, dispatched_at) ELSE published_at END

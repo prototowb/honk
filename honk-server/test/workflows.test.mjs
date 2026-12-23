@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 const { WORKFLOWS, listWorkflows, getWorkflow, formatWorkflow, formatWorkflows } = await import('../lib/workflows.js');
 const { BRIEF_FIELDS } = await import('../lib/brief.js');
 
-test('the library ships the three seed entries', () => {
-  assert.deepEqual(listWorkflows().map(w => w.name), ['weekly-insight', 'product-update', 'engagement-spark']);
+test('the library ships its entries', () => {
+  assert.deepEqual(listWorkflows().map(w => w.name), ['weekly-insight', 'product-update', 'engagement-spark', 'content-week']);
 });
 
 test('every required_input is a real brief_schema field key (schema symmetry)', () => {
@@ -31,7 +31,7 @@ test('brief_schema gained the workflow field with library-derived options', () =
   const f = BRIEF_FIELDS.find(x => x.key === 'workflow');
   assert.ok(f, 'workflow field missing from brief');
   assert.equal(f.required, false);
-  assert.deepEqual(f.options, ['weekly-insight', 'product-update', 'engagement-spark', 'none']);
+  assert.deepEqual(f.options, ['weekly-insight', 'product-update', 'engagement-spark', 'content-week', 'none']);
 });
 
 test('formatters render required-ness and delegability', () => {

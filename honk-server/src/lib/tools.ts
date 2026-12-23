@@ -424,12 +424,13 @@ export const TOOLS: ToolDefinition[] = [
         id:       { type: 'string', description: 'Show this item in full (content, account, error, result).' },
         status:   { type: 'string', description: 'Filter by status', enum: ['draft', 'pending', 'dispatched', 'published', 'failed', 'missed', 'unknown'] },
         platform: { type: 'string', description: 'Filter by platform', enum: PLATFORMS },
+        campaign: { type: 'string', description: 'Filter by campaign name' },
       },
     },
   },
   {
     name: 'queue_update',
-    description: 'Edit a queue item that has not been published. Content fields are merged (null removes one).',
+    description: 'Edit a queue item that has not been published. Content fields are merged (null removes one). Editing an approved campaign post makes it a draft again.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -459,6 +460,51 @@ export const TOOLS: ToolDefinition[] = [
         dry_run: DRY_RUN_PROP,
       },
       required: ['id'],
+    },
+  },
+  // ── Planning (INIT-026) ───────────────────────────────────────────────────
+  {
+    name: 'plan_overview',
+    description: 'Everything needed before planning posts, in one read-only call: what is coming up, what is stuck, free time slots on connected platforms, open ideas, what was said recently, and older posts that could be told again. Start here for "plan my week" or "what should I post".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days:     { type: 'number', description: 'How far ahead to look, 1 to 60. Default 14.' },
+        per_week: { type: 'number', description: 'Most posts per platform and week when proposing slots, 1 to 7. Default 3.' },
+        account:  READ_ACCOUNT_PROP,
+      },
+    },
+  },
+  {
+    name: 'idea',
+    description: 'The user\'s list of things worth posting about: what they built, broke, learned or disagree with. Save one whenever they mention something like that, in their own words, even mid-conversation about something else. Planning draws on this list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action:  { type: 'string', description: 'Default list.', enum: ['add', 'list', 'update'] },
+        text:    { type: 'string', description: 'add/update: what happened or what they think, with the concrete details and numbers.' },
+        source:  { type: 'string', description: 'add/update: link or reference that backs it up.' },
+        id:      { type: 'string', description: 'update: idea ID.' },
+        status:  { type: 'string', description: 'update: new status. list: filter (default open).', enum: ['open', 'used', 'dropped'] },
+        account: READ_ACCOUNT_PROP,
+      },
+    },
+  },
+  {
+    name: 'campaign',
+    description: 'Plan, review and approve a set of posts together. create/add: save posts as drafts, all or nothing; a post without a time gets a free slot. show: every post in full with its problems, results once published, and a review code. approve: schedule the drafts exactly as shown; needs that review code, and only after the user has seen every post and agreed. hold: turn approved posts back into drafts (the stop button). shift: move unsent posts by whole days, which needs approval again. discard: delete the drafts. list: all campaigns.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action:  { type: 'string', enum: ['create', 'add', 'show', 'approve', 'hold', 'shift', 'discard', 'list'] },
+        name:    { type: 'string', description: 'Campaign name, e.g. "january-week-1". Needed for everything except list.' },
+        items:   { type: 'array', items: { type: 'object' }, description: 'create/add: 1 to 50 posts, each { platform, content (same fields as the posting tool), scheduled_at? (ISO 8601 with offset), sponsored?, idea_id? (marks that idea as used), recycled_from? (post_id this one reworks) }.' },
+        review:  { type: 'string', description: 'approve: the code from the latest show.' },
+        ids:     { type: 'array', items: { type: 'string' }, description: 'show/approve/hold/shift/discard: only these queue items. Use the same ids for show and approve.' },
+        days:    { type: 'number', description: 'shift: days to move by; negative moves earlier.' },
+        account: ACCOUNT_PROP,
+      },
+      required: ['action'],
     },
   },
   // ── Media ─────────────────────────────────────────────────────────────────

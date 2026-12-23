@@ -41,6 +41,7 @@ const PUBLISH_PLATFORMS = ['x', 'instagram', 'tiktok', 'facebook', 'threads', 'l
 function categoryOf(name) {
   if (PUBLISH_PLATFORMS.some(p => name.startsWith(p + '_'))) return 'Publishing & status';
   if (name.startsWith('queue_'))   return 'Queue';
+  if (['plan_overview', 'idea', 'campaign'].includes(name)) return 'Planning';
   if (name.startsWith('media_'))   return 'Media';
   if (name === 'rate_limits' || name.startsWith('analytics_')) return 'Observability';
   return 'Content intelligence'; // content_*, config_doctor, audit_log, schedule_check
@@ -76,7 +77,7 @@ function toolsByCategory() {
     if (!byCat.has(c)) byCat.set(c, []);
     byCat.get(c).push(t);
   }
-  const order = ['Publishing & status', 'Content intelligence', 'Observability', 'Queue', 'Media'];
+  const order = ['Publishing & status', 'Content intelligence', 'Observability', 'Planning', 'Queue', 'Media'];
   const cats  = [...order.filter(c => byCat.has(c)), ...[...byCat.keys()].filter(c => !order.includes(c))];
   return { byCat, cats };
 }

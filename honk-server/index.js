@@ -37,6 +37,10 @@ import { listWorkflows, getWorkflow, formatWorkflow, formatWorkflows } from './l
 import { contentCheck, formatContentCheck } from './lib/report.js';
 import { brandSchema, formatBrandSchema } from './lib/brand-schema.js';
 import * as assets from './lib/assets.js';
+import * as campaigns from './lib/campaigns.js';
+import * as ideas from './lib/ideas.js';
+import * as posts from './lib/posts.js';
+import { overview, textOf } from './lib/plan.js';
 import { TOOLS } from './lib/tools.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -149,6 +153,7 @@ function formatQueueItem(i) {
         ...(i.published_at ? [`published: ${i.published_at}`] : []),
         ...(i.post_id ? [`post id:   ${i.post_id}`] : []),
         ...(i.sponsored ? ['sponsored: yes'] : []),
+        ...(i.campaign ? [`campaign:  ${i.campaign}`] : []),
         ...(i.progress?.posted_ids.length ? [`already live: ${i.progress.posted_ids.join(', ')} (a retry continues after these)`] : []),
         ...(i.error ? [`error:     ${i.error}`] : []),
         ...(i.result ? [`result:    ${i.result}`] : []),
@@ -420,10 +425,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }
             case 'analytics_report': {
                 const snaps = analyticsReport({ platform: a.platform, post_id: a.post_id, limit: a.limit });
+                const p = a.post_id ? posts.list({ platform: a.platform, limit: -1 }).find(x => x.post_id === a.post_id) : undefined;
+                const text = p ? `${p.platform} post, ${p.published_at.slice(0, 10)}${p.permalink ? `, ${p.permalink}` : ''}\n${textOf(p.content) || '(no text on record)'}\n\n` : '';
                 if (snaps.length === 0)
-                    return ok(`No analytics snapshots yet. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`);
+                    return ok(`${text}No analytics snapshots yet. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`);
                 const lines = snaps.map(s => `${s.ts} | ${s.platform}${s.account ? `/${s.account}` : ''} | ${s.post_id} | ${JSON.stringify(s.metrics)}`);
-                return ok(`${snaps.length} snapshot(s):\n${lines.join('\n')}`);
+                return ok(`${text}${snaps.length} snapshot(s):\n${lines.join('\n')}`);
             }
             case 'analytics_performance': {
                 const filter = { platform: a.platform, account: a.account === undefined ? undefined : normalizeAccount(a.account) };
@@ -463,9 +470,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 if (a.id)
                     return ok(formatQueueItem(queue.get(String(a.id))));
                 queue.recoverStale();
-                const items = queue.list({ status: a.status, platform: a.platform });
+                const items = queue.list({ status: a.status, platform: a.platform })
+                    .filter(i => a.campaign === undefined || i.campaign === campaigns.slug(String(a.campaign)));
                 if (items.length === 0)
-                    return ok('Queue is empty.');
+                    return ok(a.status || a.platform || a.campaign ? 'No matching queue items.' : 'Queue is empty.');
                 const waiting = items.some(i => i.status === 'pending' && i.scheduled_at);
                 return ok([`${items.length} item(s):`, ...items.map(queueLine), ...(waiting && schedulerWarning() ? ['', schedulerWarning()] : [])].join('\n'));
             }
@@ -490,7 +498,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                     assertFuture(edit.scheduled_at === undefined ? current.scheduled_at : edit.scheduled_at);
                 const item = queue.edit(String(a.id), edit);
                 const v = validateWithPolicy(item.platform, item.content, item.account ?? '', { sponsored: item.sponsored ?? false });
-                return ok(`Updated.\n${formatQueueItem(item)}`
+                const reopened = current.status === 'pending' && item.status === 'draft' && !u.status;
+                return ok(`Updated.${reopened ? ` This was approved as part of campaign "${item.campaign}". It is a draft again and needs approval.` : ''}\n${formatQueueItem(item)}`
                     + (v.ok || item.status === 'published' ? '' : `\n⚠ Must be fixed before it can be sent:\n${v.errors.map(e => `  - ${e}`).join('\n')}`)
                     + (item.status === 'pending' && item.scheduled_at && schedulerWarning() ? `\n${schedulerWarning()}` : ''));
             }
@@ -519,6 +528,51 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 if (r.status !== 'published')
                     throw new Error(`${r.status === 'unknown' ? 'Outcome unknown' : 'Not published'}: ${r.message}`);
                 return ok(`Dispatched!\n${r.message}`);
+            }
+            // ── Planning (INIT-026) ───────────────────────────────────────────────
+            case 'plan_overview':
+                queue.recoverStale();
+                return ok(overview(readAccount(a.account), {
+                    ...(a.days != null ? { days: Number(a.days) } : {}), ...(a.per_week != null ? { perWeek: Number(a.per_week) } : {}),
+                }));
+            case 'idea': {
+                const account = readAccount(a.account);
+                const fields = pick(a, ['text', 'source', 'status']);
+                switch (a.action ?? 'list') {
+                    case 'add': return ok(`Saved.\n${ideas.formatIdea(ideas.add(String(a.text ?? ''), { account, source: fields.source }))}`);
+                    case 'update': return ok(`Updated.\n${ideas.formatIdea(ideas.update(String(a.id), fields))}`);
+                    case 'list': {
+                        const found = ideas.list({ account, status: fields.status ?? 'open' });
+                        return ok(found.length ? found.map(ideas.formatIdea).join('\n') : `No ${fields.status ?? 'open'} ideas for ${accountLabel(account)}.`);
+                    }
+                    default: throw new Error(`Unknown action "${a.action}". One of: add, list, update.`);
+                }
+            }
+            case 'campaign': {
+                const name = String(a.name ?? '');
+                const ids = Array.isArray(a.ids) && a.ids.length ? a.ids.map(String) : undefined;
+                switch (a.action) {
+                    case 'create':
+                    case 'add': {
+                        const items = a.items;
+                        const account = publishAccount(String((Array.isArray(items) && items[0]?.platform) || ''), a.account);
+                        const c = campaigns.create(name, account, items, { add: a.action === 'add' });
+                        return ok([`Saved ${c.items.length} draft(s). Nothing is sent until they are approved.`, ...c.notes.map(n => `  ${n}`), '', campaigns.show(c.name)].join('\n'));
+                    }
+                    case 'show': return ok(campaigns.show(name, { ids }));
+                    case 'approve': {
+                        const done = campaigns.approve(name, String(a.review ?? ''), { ids });
+                        return ok([`Approved. ${done.length} post(s) will be sent at their times:`, ...done.map(queueLine), ...(schedulerWarning() ? ['', schedulerWarning()] : [])].join('\n'));
+                    }
+                    case 'hold': {
+                        const r = campaigns.hold(name, { ids });
+                        return ok(`${r.held} post(s) stopped and turned back into drafts.${r.sending ? ` ${r.sending} is being sent right now and can't be stopped.` : ''}`);
+                    }
+                    case 'shift': return ok(['Moved. These are drafts now and need approval at their new times:', ...campaigns.shift(name, Number(a.days), { ids }).map(queueLine)].join('\n'));
+                    case 'discard': return ok(`Deleted ${campaigns.discard(name, { ids })} draft(s). Approved, sent and missed posts were left alone.`);
+                    case 'list': return ok(campaigns.list(a.account === undefined ? undefined : normalizeAccount(a.account)));
+                    default: throw new Error(`Unknown action "${a.action}". One of: create, add, show, approve, hold, shift, discard, list.`);
+                }
             }
             // ── Asset registry (DAM seed, INIT-013) ───────────────────────────────
             case 'asset_list': {
