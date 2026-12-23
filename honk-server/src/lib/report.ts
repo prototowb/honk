@@ -16,6 +16,7 @@ import { hashContent } from './hash.js';
 import { recentDuplicate } from './audit.js';
 import { normalizeScheduledAt, timezoneWarning, isPast } from './schedule.js';
 import { extractMediaUrls, expiryWarnings } from './assets.js';
+import { ctaNote } from './cta-check.js';
 
 export type Verdict = 'pass' | 'warn' | 'block';
 
@@ -33,6 +34,7 @@ export interface ContentCheckResult {
 // one place an agent (or a future UI) sees the whole gate — machine + judgment.
 export const AGENT_GATES: string[] = [
   'Structure: real hook → payoff (→ CTA) — not flat facts (content-craft)',
+  "Image-text coherence: an attached image reinforces the caption's specific hook/claim — not decorative or generic, not a mismatched angle (content-craft §6 / output-manager)",
   'Sourcing: every fact-bearing claim has a FOLLOWABLE source (caption link / first_comment / on-image)',
   'Right account: brand confirmed, account: passed explicitly on publish',
   'Brand fit: no banned topics; voice matches the (platform/audience-resolved) kit',
@@ -47,10 +49,10 @@ export function contentCheck(
 ): ContentCheckResult {
   const gate = validateWithPolicy(platform, content, account, { sponsored });
   const warnings = [...gate.warnings];
-  const notes = [...(gate.notes || [])];
+  const notes = [...(gate.notes || []), ctaNote(platform, content)];
 
   // Duplicate guard (same check duplicate_check runs, folded into the report).
-  const dup = recentDuplicate({ platform, content_hash: hashContent(content), withinMs: duplicateWindowHours * 3600 * 1000 });
+  const dup = recentDuplicate({ platform, account, content_hash: hashContent(content), withinMs: duplicateWindowHours * 3600 * 1000 });
   const duplicate = dup
     ? { hit: true, detail: `identical content published to ${dup.platform}${dup.account ? `/${dup.account}` : ''} at ${dup.ts}` }
     : { hit: false };
@@ -61,7 +63,7 @@ export function contentCheck(
     const tz = timezoneWarning(scheduled_at);
     if (tz) warnings.push(tz);
     const norm = normalizeScheduledAt(scheduled_at);
-    if (norm && isPast(norm)) warnings.push(`scheduled_at ${scheduled_at} is in the past — it would dispatch immediately on the next scheduler tick.`);
+    if (norm && isPast(norm)) warnings.push(`scheduled_at ${scheduled_at} is in the past, so queue_add would refuse it.`);
   }
 
   // Asset rights/expiry (INIT-013) — deterministic warn, never a block.

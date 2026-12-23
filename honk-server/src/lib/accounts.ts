@@ -11,28 +11,15 @@
 // they're already live-computed from env and brand.json in config.ts's
 // accountsOverview(); this store only owns what neither of those own.
 //
-// Versioned tracking store (INIT-008 contract): unlike brand.json/
-// brand-active.json (deliberately flat, hand-editable-portable), this file is
-// machine-written only (a `fetched_at`-stamped API cache) and will gain
-// fields, so format drift should be detectable — { schema_version, items }
-// via readVersioned/writeVersionedAtomic.
-//
-// Migration: when accounts.json doesn't exist yet, `active` is seeded
-// read-only from the legacy brand-active.json pointer (no write, no explicit
-// migration step for the user — the first setActive() call creates
-// accounts.json going forward; brand-active.json is then simply unused).
+// Stored as one document in honk.db (INIT-021). The older accounts.json and
+// brand-active.json files are imported once, when the database is created.
 //
 // Registration is implicit and best-effort: only recordHandle() mints a
 // registry row (called from the account_info tool). setActive() never
 // creates a row — an account you've only ever switched to, never queried,
 // has nothing worth caching yet.
 
-import { existsSync } from 'fs';
-import { dataFile } from './paths.js';
-import { readJsonOr, readVersioned, writeVersionedAtomic } from './jsonstore.js';
-
-const STORE = () => dataFile('accounts.json');
-const LEGACY_ACTIVE_FILE = () => dataFile('brand-active.json');
+import { readDoc, tx, writeDoc } from './db.js';
 
 export interface HandleInfo {
   id?: string;
@@ -55,25 +42,18 @@ interface AccountsStore {
 
 // Registry keys are lowercase-normalized (matches config.ts's accountsOverview
 // join, which already lowercases both credential and brand-profile account
-// names to unify e.g. "Brand" creds with a "brand" profile). The ACTIVE
-// pointer is deliberately NOT normalized here — brand.get()/getOrEmpty() and
-// env(key, account) key off the raw case the user set it to, so lowercasing
-// getActive()'s return would desync the pointer from the accounts it points
-// at (a live policy-fallback regression, not just a display quirk).
+// names). The ACTIVE pointer keeps the user's spelling for display; every lookup
+// that uses it is case-insensitive.
 function key(account: string): string {
   return (account || '').trim().toLowerCase() || '_default';
 }
 
 function load(): AccountsStore {
-  if (!existsSync(STORE())) {
-    const legacy = readJsonOr<{ active?: string }>(LEGACY_ACTIVE_FILE(), {});
-    return { active: legacy.active || '', accounts: {} };
-  }
-  return readVersioned<AccountsStore>(STORE(), { active: '', accounts: {} });
+  return readDoc<AccountsStore>('accounts', { active: '', accounts: {} });
 }
 
 function save(data: AccountsStore): void {
-  writeVersionedAtomic(STORE(), data);
+  writeDoc('accounts', data);
 }
 
 export function getActive(): string {
@@ -81,11 +61,13 @@ export function getActive(): string {
 }
 
 export function setActive(account = ''): string {
-  const acct = account || '';
-  const data = load();
-  data.active = acct;
-  save(data);
-  return acct;
+  const acct = account.trim().toLowerCase() === 'default' ? '' : account.trim();
+  return tx(() => {
+    const data = load();
+    data.active = acct;
+    save(data);
+    return acct;
+  });
 }
 
 // The cached registry row for an account, or null if it has never had a
@@ -99,6 +81,7 @@ export function get(account = ''): AccountRecord | null {
 // account_info tool — best-effort at the call site (a registry hiccup must
 // never fail the profile read).
 export function recordHandle(account: string, platform: string, info: Omit<HandleInfo, 'fetched_at'>): AccountRecord {
+  return tx(() => {
   const data = load();
   const k = key(account);
   const now = new Date().toISOString();
@@ -108,4 +91,5 @@ export function recordHandle(account: string, platform: string, info: Omit<Handl
   data.accounts[k] = rec;
   save(data);
   return rec;
+  });
 }

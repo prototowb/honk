@@ -108,12 +108,29 @@ export function validate(platform, content) {
     if (firstComment != null && String(firstComment).trim() !== '' && !spec.firstComment) {
         errors.push(`${spec.label} does not support a first comment via the API.`);
     }
+    // A field the adapter would ignore is an error, not a shrug: otherwise the post
+    // goes out incomplete while Honk reports success (INIT-021).
+    const known = new Set([field, spec.thread?.field, spec.media?.field, carouselField,
+        'alt_text', 'alt_texts', 'first_comment', ...(spec.extraFields ?? [])]);
+    for (const [k, v] of Object.entries(c)) {
+        if (known.has(k) || v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length))
+            continue;
+        errors.push(`${spec.label} posts have no "${k}" field here; it would be dropped. Supported: ${[...known].filter(Boolean).join(', ')}.`);
+    }
+    const link = c.link_url;
+    if (typeof link === 'string' && link && !/^https?:\/\//i.test(link))
+        errors.push('"link_url" must be an http(s) URL.');
+    if (link && hasImage)
+        errors.push(`Use either an image or "link_url": ${spec.label} shows only one of them.`);
+    if (platform === 'threads' && c.topic_tag != null && !/^#?[^.&]{1,50}$/.test(String(c.topic_tag)))
+        errors.push('"topic_tag" must be 1-50 characters without "." or "&".');
     return { ok: errors.length === 0, platform, label: spec.label, errors, warnings };
 }
 // The human-visible text of a payload for a platform — the single text field, or
-// a thread's tweets joined — used by the policy disclosure check. Mirrors how
-// validate() locates the text field via the platform spec.
-function contentText(platform, content) {
+// a thread's tweets joined — used by the policy disclosure check (and the
+// cta-check gate, INIT-016). Mirrors how validate() locates the text field via
+// the platform spec — the one place platform->field routing lives.
+export function contentText(platform, content) {
     const spec = PLATFORM_SPECS[platform];
     const c = content || {};
     if (spec?.thread && Array.isArray(c[spec.thread.field])) {

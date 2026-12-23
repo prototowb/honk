@@ -10,6 +10,7 @@ before(() => { dir = mkdtempSync(join(tmpdir(), 'honk-accounts-')); process.env.
 after(() => { try { rmSync(dir, { recursive: true, force: true }); } catch {} });
 
 const accounts = await import('../lib/accounts.js');
+const { closeDb } = await import('../lib/db.js');
 
 test('getActive defaults to empty (default account) with no store at all', () => {
   assert.equal(accounts.getActive(), '');
@@ -32,6 +33,7 @@ test('legacy brand-active.json seeds the active pointer when accounts.json does 
     assert.equal(accounts.getActive(), 'legacy-brand');
   } finally {
     process.env.HONK_DATA_DIR = prevDir;
+    closeDb();   // Windows can't delete a folder with an open database
     rmSync(legacyDir, { recursive: true, force: true });
   }
 });
@@ -71,21 +73,20 @@ test('the default account (empty string) stores under its own row, separate from
   assert.equal(accounts.get('brand').handles.instagram.handle, 'brand_ig');
 });
 
-test('accounts.json coexisting with a stale populated brand-active.json: setActive migrates forward and stops reading the legacy file', async () => {
+test('after the import the old brand-active.json is never read again', async () => {
   const upgradeDir = mkdtempSync(join(tmpdir(), 'honk-accounts-upgrade-'));
   const prevDir = process.env.HONK_DATA_DIR;
   process.env.HONK_DATA_DIR = upgradeDir;
   writeFileSync(join(upgradeDir, 'brand-active.json'), JSON.stringify({ active: 'old-active' }));
   try {
-    assert.equal(accounts.getActive(), 'old-active'); // pre-upgrade: reads the legacy file
-    accounts.setActive('new-active'); // first write creates accounts.json
+    assert.equal(accounts.getActive(), 'old-active'); // imported when the database is created
+    accounts.setActive('new-active'); 
     assert.equal(accounts.getActive(), 'new-active');
-    // Legacy file is now stale but untouched — accounts.json is authoritative going forward,
-    // even if brand-active.json still exists on disk with the old value.
     writeFileSync(join(upgradeDir, 'brand-active.json'), JSON.stringify({ active: 'stale-value' }));
     assert.equal(accounts.getActive(), 'new-active');
   } finally {
     process.env.HONK_DATA_DIR = prevDir;
+    closeDb();   // Windows can't delete a folder with an open database
     rmSync(upgradeDir, { recursive: true, force: true });
   }
 });

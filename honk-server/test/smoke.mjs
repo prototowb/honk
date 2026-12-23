@@ -46,6 +46,14 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   check('content_validate flags an over-limit tweet', /280|exceed|too long|invalid/i.test(text(r2)));
 }
 
+// media_compose — renders locally; preview uploads nothing.
+{
+  const slides = [{ headline: 'One' }, { template: 'square-news', headline: 'Two' }];
+  const r = await client.callTool({ name: 'media_compose', arguments: { preview: true, template: 'square-dark', slides } });
+  check('media_compose applies a shared template to slides', !r.isError && /1080×1080/.test(text(r)));
+  check('media_compose returns the picture', r.content.some(c => c.type === 'image'));
+}
+
 // content_adapt — pure.
 {
   const r = await client.callTool({ name: 'content_adapt', arguments: { text: 'Launch day is here. '.repeat(40), platforms: ['x', 'bluesky'] } });
@@ -103,6 +111,8 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   check('rate_limits responds', !rl.isError);
   const ar = await client.callTool({ name: 'analytics_report', arguments: {} });
   check('analytics_report responds', !ar.isError);
+  const ap = await client.callTool({ name: 'analytics_performance', arguments: {} });
+  check('analytics_performance responds with the no-data message on an empty store', !ap.isError && /no analytics snapshots yet/i.test(text(ap)));
 }
 
 // brand_voice get/set round-trip — pure, no credentials.
@@ -170,7 +180,9 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   // Dispatch-time policy gate (INIT-005): a sponsored post queued without its
   // disclosure is blocked when dispatched, not only at the direct tools. The gate
   // fires before any network call, so this is deterministic without credentials.
-  const q = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true } });
+  const q = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true, draft: true } });
+  const refused = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'buy now' }, sponsored: true } });
+  check('queue_add refuses a post that could not be sent', refused.isError && /Not queued/.test(text(refused)));
   const qid = (text(q).match(/ID:\s*(\S+)/) || [])[1];
   const disp = await client.callTool({ name: 'queue_dispatch', arguments: { id: qid } });
   check('queue_dispatch blocks a sponsored post missing its disclosure',
@@ -223,6 +235,7 @@ const text = (r) => r.content.map(c => c.text).join('\n');
 {
   const r = await client.callTool({ name: 'content_check', arguments: { platform: 'bluesky', content: { text: 'smoke check' } } });
   check('content_check passes clean content with the agent checklist', !r.isError && /PASS/.test(text(r)) && /Agent-judged gates/.test(text(r)));
+  check('content_check still PASSes with the CTA note attached, informational only (INIT-016)', /No call-to-action or link detected/.test(text(r)));
 }
 {
   const r = await client.callTool({ name: 'content_check', arguments: { platform: 'bluesky', content: { text: 'x'.repeat(400) } } });
@@ -264,6 +277,14 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   check('queue_add returns an id', !!id);
   const list = await client.callTool({ name: 'queue_list', arguments: {} });
   check('queue_list shows the item', text(list).includes(id));
+  const full = await client.callTool({ name: 'queue_list', arguments: { id } });
+  check('queue_list id shows the full item', /content:/.test(text(full)) && /queued/.test(text(full)));
+  const past = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'late' }, scheduled_at: '2020-01-01T00:00:00Z' } });
+  check('queue_add refuses a past time', past.isError && /in the past/.test(text(past)));
+  const sched = await client.callTool({ name: 'queue_add', arguments: { platform: 'bluesky', content: { text: 'later' }, scheduled_at: '2099-01-01T00:00:00Z' } });
+  check('queue_add says when no scheduler is running', !sched.isError && /scheduler is not running/i.test(text(sched)));
+  const bad = await client.callTool({ name: 'queue_update', arguments: { id, updates: { post_id: 'x' } } });
+  check('queue_update refuses fields it does not own', bad.isError && /Can't update post_id/.test(text(bad)));
   if (id) await client.callTool({ name: 'queue_remove', arguments: { id } });
 }
 
@@ -275,6 +296,19 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   const list = await client.callTool({ name: 'queue_list', arguments: { status: 'draft' } });
   check('queue_list status:draft shows the draft', !!id && text(list).includes(id));
   if (id) await client.callTool({ name: 'queue_remove', arguments: { id } });
+}
+
+// planning: ideas → overview → campaign, through the real server (INIT-026).
+{
+  const call = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { err: !!r.isError, t: text(r) }; };
+  const idea = await call('idea', { action: 'add', text: 'Our scheduler lost 145 writes' });
+  const idea_id = (idea.t.match(/\[(i_\w+)\]/) || [])[1];
+  check('idea is saved and appears in plan_overview', !!idea_id && (await call('plan_overview', {})).t.includes(idea_id));
+  const made = await call('campaign', { action: 'create', name: 'Smoke Week', account: 'default', items: [{ platform: 'bluesky', content: { text: 'We lost 145 writes. Here is why.' }, idea_id }] });
+  check('campaign create saves drafts and shows them in full', !made.err && /Saved 1 draft/.test(made.t) && /Here is why/.test(made.t));
+  check('campaign approve refuses a made-up review code', (await call('campaign', { action: 'approve', name: 'smoke-week', review: 'nope' })).err);
+  check('queue_list filters by campaign', /bluesky/.test((await call('queue_list', { campaign: 'Smoke Week' })).t));
+  check('campaign discard removes the drafts', /Deleted 1/.test((await call('campaign', { action: 'discard', name: 'smoke-week' })).t));
 }
 
 // asset registry — credential-free surface (INIT-013).

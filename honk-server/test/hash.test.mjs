@@ -8,3 +8,9 @@ test('hash is stable, 16 chars, and content-sensitive', () => {
   assert.equal(a.length, 16);
   assert.notEqual(a, hashContent({ text: 'bye' }));
 });
+
+test('field order and empty fields do not change the fingerprint (INIT-021)', async () => {
+  const { hashContent } = await import('../lib/hash.js');
+  assert.equal(hashContent({ caption: 'a', image_url: 'u' }), hashContent({ image_url: 'u', caption: 'a', alt_text: undefined }));
+  assert.notEqual(hashContent({ image_urls: ['1', '2'] }), hashContent({ image_urls: ['2', '1'] }));
+});

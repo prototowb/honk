@@ -1,0 +1,31 @@
+{
+  "id": "stat",
+  "name": "Stat",
+  "description": "1080×1350 single number on an accent field, with a label, context and source below.",
+  "kind": "stat",
+  "dimensions": { "width": 1080, "height": 1350 },
+  "platforms": ["instagram", "facebook", "threads"],
+  "margin": 84,
+  "layout": {
+    "stat": { "max": 520, "min": 130 },
+    "label": { "max": 108, "min": 54 },
+    "context": { "max": 46, "min": 34 }
+  },
+  "variables": [
+    { "id": "stat", "label": "The number, e.g. -20%", "type": "text", "required": true, "default": "" },
+    { "id": "label", "label": "What the number means (falls back to headline)", "type": "text", "required": true, "default": "" },
+    { "id": "context", "label": "Context (falls back to subtext)", "type": "text", "required": false, "default": "" },
+    { "id": "kicker", "label": "Kicker/eyebrow", "type": "text", "required": false, "default": "" },
+    { "id": "handle", "label": "Handle", "type": "text", "required": false, "default": "" },
+    { "id": "source", "label": "Source line", "type": "text", "required": false, "default": "" },
+    { "id": "page", "label": "Page, e.g. 2/7", "type": "text", "required": false, "default": "" },
+    { "id": "bg_color", "label": "Background (dark)", "type": "color", "required": false, "default": "#05091e" },
+    { "id": "surface", "label": "Surface (panel)", "type": "color", "required": false, "default": "#121b33" },
+    { "id": "accent", "label": "Accent", "type": "color", "required": false, "default": "#1df7ed" },
+    { "id": "heading_color", "label": "Heading text", "type": "color", "required": false, "default": "#f4f8ff" },
+    { "id": "body_color", "label": "Body text", "type": "color", "required": false, "default": "#8ac0dd" },
+    { "id": "bg_image_url", "label": "Backdrop image URL", "type": "url", "required": false, "default": "" },
+    { "id": "icon_url", "label": "Circular account icon URL", "type": "url", "required": false, "default": "" },
+    { "id": "logo_url", "label": "Logo URL (bottom right)", "type": "url", "required": false, "default": "" }
+  ]
+}

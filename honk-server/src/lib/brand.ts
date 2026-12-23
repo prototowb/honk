@@ -150,11 +150,20 @@ function save(data: Record<string, BrandProfile>): void {
   writeJsonAtomic(file(), data);
 }
 
-function key(account: string): string { return account || '_default'; }
+// Account names are case-insensitive everywhere: credentials already were, and a
+// profile saved as "Brand" but looked up as "brand" silently returned no policy,
+// which switched off its required disclosures (INIT-021). An existing key keeps
+// the spelling the user gave it.
+function key(account: string, all: Record<string, BrandProfile>): string {
+  const name = (account || '').trim();
+  if (!name || name.toLowerCase() === 'default') return '_default';
+  return Object.keys(all).find(k => k.toLowerCase() === name.toLowerCase()) ?? name;
+}
 
 // The stored profile for an account, or null if none is set.
 export function get(account = ''): BrandProfile | null {
-  return load()[key(account)] || null;
+  const all = load();
+  return all[key(account, all)] || null;
 }
 
 // The stored profile or the empty skeleton — never null.
@@ -166,7 +175,7 @@ export function getOrEmpty(account = ''): BrandProfile {
 // scalars replace. Pass replace:true to overwrite the profile wholesale.
 export function set(patch: Partial<BrandProfile>, account = '', { replace = false }: { replace?: boolean } = {}): BrandProfile {
   const all = load();
-  const k = key(account);
+  const k = key(account, all);
   all[k] = replace ? (patch as BrandProfile) : deepMerge((all[k] || emptyProfile()) as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>);
   save(all);
   return all[k];
@@ -174,7 +183,7 @@ export function set(patch: Partial<BrandProfile>, account = '', { replace = fals
 
 export function clear(account = ''): boolean {
   const all = load();
-  const k = key(account);
+  const k = key(account, all);
   const existed = k in all;
   delete all[k];
   save(all);
@@ -209,12 +218,12 @@ export function clone(from = '', to: string): BrandProfile {
   const target = (to || '').trim();
   if (!target) throw new Error('clone needs a target account name (`to`).');
   const all = load();
-  const src = all[key(from)];
+  const src = all[key(from, all)];
   if (!src) throw new Error(`No brand profile to clone for ${from ? `'${from}'` : 'the default account'}.`);
-  if (all[key(target)]) throw new Error(`Account '${target}' already has a profile — clear it first or pick another name.`);
-  all[key(target)] = JSON.parse(JSON.stringify(src)) as BrandProfile;
+  if (all[key(target, all)]) throw new Error(`Account '${target}' already has a profile — clear it first or pick another name.`);
+  all[target] = JSON.parse(JSON.stringify(src)) as BrandProfile;
   save(all);
-  return all[key(target)];
+  return all[target];
 }
 
 function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>): BrandProfile {

@@ -25,13 +25,19 @@ If the brief names a `workflow` entry, load it first (`workflow_list`
 with that name) and honor its defaults and suggested formats unless the brief
 explicitly overrides them — the entry is the run's contract, not a hint.
 
+First check that the brief holds something of the author's own: a result, an opinion, a
+mistake, a test (`content-craft` §1). If it doesn't, ask one question to get it before
+writing. A concept that only restates news is not worth producing.
+
 From the brief (angle, goal, audience), generate **3 distinct concepts**. Each:
 title, angle, key message, hook, best-fit platforms. Explore genuinely different
 perspectives; keep them on-brand and audience-relevant. Present all 3.
 
 Shape every concept with the `content-craft` fundamentals — one sharp idea, a real
 hook, and a payoff worth the stop (not 1–3 flat facts). That craft layer is
-brand-agnostic and applies before any per-platform tailoring.
+brand-agnostic and applies before any per-platform tailoring. For a brief
+targeting a platform/format the brand hasn't used much, consider the
+`swipe-file` skill first to ground concepts in patterns already working there.
 
 ## Phase 2 — Review (Critical Editor)
 
@@ -44,7 +50,7 @@ move forward. Kill clichés and anything that reads as template.
 
 For each approved concept + target platform, write the variant **using that
 platform's skill** — `post-to-x`, `post-to-instagram`, `post-to-tiktok`,
-`post-to-facebook`, `post-to-threads`, `post-to-bluesky`. Each drafts against the
+`post-to-facebook`, `post-to-threads`, `post-to-linkedin`, `post-to-bluesky`. Each drafts against the
 shared `content-craft` fundamentals (engagement philosophy, hook→context→payoff→CTA,
 accessible sourcing) **plus** its own channel craft and limits — follow both, don't
 hardcode numbers here.

@@ -1,5 +1,4 @@
-import { readVersioned, writeVersionedAtomic } from './jsonstore.js';
-import { dataFile } from './paths.js';
+import { readDoc, tx, writeDoc } from './db.js';
 import type { RateLimitEntry } from './types.js';
 
 // Lightweight rate-limit tracker. Adapters throw errors shaped like
@@ -8,17 +7,12 @@ import type { RateLimitEntry } from './types.js';
 // platforms told us, it does not yet gate sending. Unverified against live APIs
 // (no credential testing yet); the detection is heuristic on the error text.
 
-function file(): string {
-  return dataFile('ratelimit.json');
-}
-
 function load(): Record<string, RateLimitEntry> {
-  // Versioned store with legacy bare-shape fallback (INIT-008).
-  return readVersioned<Record<string, RateLimitEntry>>(file(), {});
+  return readDoc<Record<string, RateLimitEntry>>('ratelimit', {});
 }
 
 function save(data: Record<string, RateLimitEntry>): void {
-  try { writeVersionedAtomic(file(), data); }
+  try { writeDoc('ratelimit', data); }
   catch { /* never break a publish over a tracking write */ }
 }
 
@@ -29,6 +23,7 @@ export function isRateLimitError(err: unknown): boolean {
 }
 
 export function note(platform: string, message = ''): RateLimitEntry {
+  return tx(() => {
   const data = load();
   const now = new Date().toISOString();
   const entry: RateLimitEntry = data[platform] || { count: 0, first_seen: now, last_seen: null, last_message: null };
@@ -38,6 +33,7 @@ export function note(platform: string, message = ''): RateLimitEntry {
   data[platform] = entry;
   save(data);
   return entry;
+  });
 }
 
 // Records only if the error actually looks like a rate-limit response.

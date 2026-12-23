@@ -1,127 +1,96 @@
-import { readVersioned, writeVersionedAtomic } from './jsonstore.js';
-import { dataFile } from './paths.js';
+// Metric sampling after a publish. One reading at ~24h can't show whether a post
+// kept travelling, so each post is sampled at 24h, 3d, 7d and 28d (INIT-021).
+
+import { randomUUID } from 'crypto';
+import { all, one, run, tx } from './db.js';
 import { SUPPORTED_PLATFORMS, extractPostId, fetchMetrics } from './analytics.js';
+import { redactSecrets } from './http.js';
 import type { FollowupJob } from './types.js';
 
-// Deferred analytics follow-ups (ALPHA-008). After a real publish to an
-// analytics-capable platform, publishAudited schedules a job here to fetch
-// engagement metrics once the post has had time to accumulate them (~24h). The
-// scheduler tick drains due jobs. Persisted to disk so a follow-up survives the
-// short-lived MCP process (run.js) and is picked up whenever the scheduler runs.
-
-// Default delay before the first metrics fetch. Override with
-// SPMC_ANALYTICS_DELAY_MS (tests set 0 to make jobs immediately due).
-export const DEFAULT_DELAY_MS = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+export const DEFAULT_DELAY_MS = 24 * HOUR;
+export const SAMPLE_AGES_MS = [DEFAULT_DELAY_MS, 72 * HOUR, 7 * 24 * HOUR, 28 * 24 * HOUR];
 
 // On a failed fetch, back the job off by this much, up to MAX_ATTEMPTS times.
-export const RETRY_DELAY_MS = 60 * 60 * 1000;
+export const RETRY_DELAY_MS = HOUR;
 export const MAX_ATTEMPTS   = 3;
+const LEASE_MS = 10 * 60 * 1000;
 
-function delayMs(): number {
-  const v = Number(process.env.SPMC_ANALYTICS_DELAY_MS);
-  return Number.isFinite(v) && process.env.SPMC_ANALYTICS_DELAY_MS !== '' ? v : DEFAULT_DELAY_MS;
+function firstDelay(): number {
+  const raw = process.env.HONK_ANALYTICS_DELAY_MS ?? process.env.SPMC_ANALYTICS_DELAY_MS;
+  return raw && Number.isFinite(Number(raw)) ? Number(raw) : DEFAULT_DELAY_MS;
 }
 
-function file(): string { return dataFile('followups.json'); }
+const iso = (ms: number) => new Date(ms).toISOString();
 
-function load(): FollowupJob[] {
-  // Versioned store with legacy bare-shape fallback (INIT-008).
-  return readVersioned<FollowupJob[]>(file(), []);
-}
-
-function save(items: FollowupJob[]): void {
-  try { writeVersionedAtomic(file(), items); }
-  catch { /* never break a publish over a tracking write */ }
-}
-
-let seq = 0;
-function newId(): string {
-  return `f_${Date.now().toString(36)}_${(seq++).toString(36)}`;
-}
-
-// Schedule a metrics follow-up for a freshly published post. No-ops (returns
-// null) for platforms without analytics support or when no post ID is
-// extractable, so callers don't need to pre-check.
+// No-op (null) for platforms without metrics or when no post ID is available.
 export function schedule({ platform, raw, account = '', delay }: {
-  platform?: string;
-  raw?: Record<string, unknown>;
-  account?: string;
-  delay?: number;
+  platform?: string; raw?: Record<string, unknown>; account?: string; delay?: number;
 } = {}): FollowupJob | null {
   if (!platform || !SUPPORTED_PLATFORMS.includes(platform)) return null;
   const postId = extractPostId(platform, raw ?? null);
   if (!postId) return null;
-
   const now = Date.now();
-  const wait = Number.isFinite(delay) ? delay! : delayMs();
-  const job: FollowupJob = {
-    id:         newId(),
-    platform,
-    post_id:    postId,
-    account:    account || null,
-    created_at: new Date(now).toISOString(),
-    due_at:     new Date(now + wait).toISOString(),
-    attempts:   0,
-  };
-  const items = load();
-  items.push(job);
-  save(items);
-  return job;
+  const id = `f_${randomUUID().slice(0, 13)}`;
+  run('INSERT INTO followups(id, platform, post_id, account, created_at, due_at) VALUES(?, ?, ?, ?, ?, ?)',
+    id, platform, postId, account || null, iso(now), iso(now + (Number.isFinite(delay) ? delay! : firstDelay())));
+  return one<FollowupJob>('SELECT * FROM followups WHERE id = ?', id)!;
 }
 
-export function list(): FollowupJob[] { return load(); }
+export function list(): FollowupJob[] { return all<FollowupJob>('SELECT * FROM followups ORDER BY due_at'); }
 
-// Jobs whose due_at has passed, oldest-due first.
 export function due(now: number | Date = Date.now()): FollowupJob[] {
-  const t = now instanceof Date ? now.getTime() : now;
-  return load()
-    .filter(j => new Date(j.due_at).getTime() <= t)
-    .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime());
+  return all<FollowupJob>('SELECT * FROM followups WHERE due_at <= ? ORDER BY due_at', iso(Number(now)));
 }
 
-export function remove(id: string): void {
-  save(load().filter(j => j.id !== id));
+export function remove(id: string): void { run('DELETE FROM followups WHERE id = ?', id); }
+
+// Move a sampled job to its next age. If the machine was off for weeks, skip the
+// ages that already passed: one reading now covers them.
+function advance(job: FollowupJob, now: number): void {
+  const born = new Date(job.created_at).getTime();
+  const next = SAMPLE_AGES_MS.findIndex((age, i) => i > (job.stage ?? 0) && born + age > now);
+  if (next === -1) remove(job.id);
+  else run('UPDATE followups SET stage = ?, due_at = ?, attempts = 0, last_error = NULL WHERE id = ?', next, iso(born + SAMPLE_AGES_MS[next]), job.id);
 }
 
-// Record a failed attempt: drop the job after MAX_ATTEMPTS, otherwise back its
-// due_at off by RETRY_DELAY_MS. Returns the job with a `dropped` flag, or null
-// if the id is unknown.
-export function recordFailure(id: string): (FollowupJob & { dropped: boolean }) | null {
-  const items = load();
-  const job = items.find(j => j.id === id);
-  if (!job) return null;
-  job.attempts = (job.attempts || 0) + 1;
-  if (job.attempts >= MAX_ATTEMPTS) {
-    save(items.filter(j => j.id !== id));
-    return { ...job, dropped: true };
-  }
-  job.due_at = new Date(Date.now() + RETRY_DELAY_MS).toISOString();
-  save(items);
-  return { ...job, dropped: false };
+export function recordFailure(id: string, error = ''): (FollowupJob & { dropped: boolean }) | null {
+  return tx(() => {
+    const job = one<FollowupJob>('SELECT * FROM followups WHERE id = ?', id);
+    if (!job) return null;
+    const attempts = job.attempts + 1;
+    if (attempts >= MAX_ATTEMPTS) {
+      remove(id);
+      return { ...job, attempts, last_error: error, dropped: true };
+    }
+    const due_at = iso(Date.now() + RETRY_DELAY_MS);
+    run('UPDATE followups SET attempts = ?, due_at = ?, last_error = ? WHERE id = ?', attempts, due_at, error, id);
+    return { ...job, attempts, due_at, last_error: error, dropped: false };
+  });
 }
 
-interface DrainResult { processed: number; succeeded: number; failed: number; dropped: number }
+export interface DrainResult { processed: number; succeeded: number; failed: number; dropped: number; errors: string[] }
 
-// Drain all due follow-ups: fetch metrics for each, removing the job on success
-// and backing it off (or dropping after MAX_ATTEMPTS) on failure. The metrics
-// fetch is injectable so tests don't hit the network. Never throws — one bad
-// job must not kill a scheduler tick.
+// Sample every due job. Never throws: one bad job must not stop the others.
 export async function runDue({ now = Date.now(), fetch: fetchFn = fetchMetrics }: {
-  now?: number | Date;
-  fetch?: typeof fetchMetrics;
+  now?: number | Date; fetch?: typeof fetchMetrics;
 } = {}): Promise<DrainResult> {
-  const jobs = due(now);
-  const result: DrainResult = { processed: 0, succeeded: 0, failed: 0, dropped: 0 };
-  for (const job of jobs) {
+  const t = Number(now);
+  const result: DrainResult = { processed: 0, succeeded: 0, failed: 0, dropped: 0, errors: [] };
+  for (const job of due(t)) {
+    // Lease the job so a second process doesn't sample it at the same time.
+    if (!run('UPDATE followups SET due_at = ? WHERE id = ? AND due_at = ?', iso(Math.max(t, Date.now()) + LEASE_MS), job.id, job.due_at)) continue;
     result.processed++;
     try {
       await fetchFn(job.platform, job.post_id, job.account || '');
-      remove(job.id);
+      advance(job, t);
       result.succeeded++;
-    } catch {
-      const r = recordFailure(job.id);
+    } catch (e) {
+      const message = redactSecrets((e as Error).message ?? String(e));
+      const r = recordFailure(job.id, message);
       result.failed++;
       if (r?.dropped) result.dropped++;
+      result.errors.push(`${job.platform} ${job.post_id}: ${message}${r?.dropped ? ' (gave up)' : ''}`);
     }
   }
   return result;

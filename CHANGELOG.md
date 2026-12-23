@@ -10,6 +10,132 @@ fixes, major = breaking changes). The version lives once in
 
 ## [Unreleased]
 
+### Added — planning (INIT-026, tools 37→40, skills 17→18)
+- **`campaign`:** save a set of posts as drafts in one step, read them all in full, approve them
+  once. The approval counts only for the exact texts and times shown. `hold` stops what has
+  not been sent, `shift` moves it by days and keeps the time of day across clock changes.
+- **`plan_overview`:** what is coming up or stuck, free slots on connected platforms, open
+  ideas, what was said recently, and older posts that could be told again.
+- **`idea`:** keep things worth posting about until a plan needs them.
+- **Repeat warnings** compare wording with the real post history, not just identical text.
+- **`plan-content` skill** and `content-week` workflow. `analytics_report(post_id)` also shows
+  the post's text; `queue_list` filters by campaign.
+
+### Changed — workflows
+- `product-update` suggests LinkedIn and Threads instead of X and Bluesky.
+
+### Changed — behaviour you will notice
+- **Node 22.13 or newer is required** (INIT-021). State moves from JSON files to
+  `~/.honk/honk.db` (built-in SQLite). The first start imports the old files once,
+  keeps the originals, and copies them to `backup-json-…`.
+- **Publishing never guesses the account.** While a non-default brand is active,
+  publish tools and `queue_add` need `account`. Before, the active brand's policy
+  was combined with the default account's credentials.
+- **Overdue posts are held.** More than 2 hours late means `missed`, not sent.
+- **`queue_add` refuses** past, partial or impossible dates, and posts that would be
+  refused when sent (unless `draft: true`). "Friday 9" used to become the year 2001
+  and was published within a minute.
+- **Fields a platform can't use are errors.** Images on X and Bluesky used to be
+  dropped while Honk reported success.
+- **Cards are JPEG and never cut text off.** Text that can't fit is refused.
+
+### Added
+- **LinkedIn** (personal profile): `linkedin_post` and the `post-to-linkedin` skill.
+  Built from the official docs; not yet tried with a real account.
+- **Threads:** `topic_tag`, carousels, link cards, replies, and automatic token renewal.
+- **Facebook:** several photos per post, and link cards. **Instagram:** up to 20 slides.
+- **`analytics_sync`:** followers, recent posts and fresh metrics in one call,
+  including posts not made with Honk.
+- **Post history:** the text of every published post is kept (before, only a hash).
+- **Metrics at 24 h, 3, 7 and 28 days**, and daily follower counts, while the scheduler runs.
+- **Card templates** `cover`, `stat`, `list`, `quote`, `code`, `cta`; whole carousels in
+  one call (`slides`); `preview: true` shows the result without uploading.
+- **Autostart** on Windows without admin rights: `npm run autostart`.
+- Queue items can be viewed in full (`queue_list id`), and tools warn when no scheduler runs.
+
+### Fixed
+- **The performance report hid what it didn't know** (INIT-025). It left out posts that were
+  never measured without saying so, showed unknown reach as 0, and with `account` set it
+  dropped every reading taken with the default credentials. It now states how many known
+  posts are covered and how old the readings are. `account: "default"` no longer
+  means "all"; it equals the named account when both are the same page.
+- **Posts not made through Honk were never measured** unless someone ran `analytics_sync`. The
+  daily sync now reads new posts daily and older ones monthly (INIT-025).
+- **Honk did not start in Claude Code** when the repo was opened as a project: the launch
+  config relied on `CLAUDE_PLUGIN_ROOT`, which only exists for installed plugins (INIT-020).
+- **Double posts:** two schedulers, a slow tick, or a second `queue_dispatch` could each
+  send the same item. Items are now claimed atomically.
+- **Live posts recorded as failed:** timeouts after sending are now `unknown`, looked up
+  on the platform, and never resent on their own. An X thread that stops midway continues
+  where it stopped.
+- **Lost writes** when the server and the scheduler saved at the same time.
+- **Performance report counted Honk's own first comment as engagement** and named a "best"
+  template from posts nobody had seen.
+- Facebook views were never requested; Instagram's intermittent image error (9004) is retried.
+- A brand's required disclosure was skipped when its name was typed in different case.
+- Error messages could show Meta tokens, while harmless text was cut out of the audit log.
+- `media_upload` checks a file's content and refuses anything that isn't an image or video.
+- `start.js` left scheduler processes behind when the client closed.
+
+### Added
+- **Output performance rollup** (INIT-016, tools 34→35) — `analytics_performance`
+  joins stored analytics snapshots to the asset registry's template usage
+  (shared platform+post_id key) so you can see which post — and which
+  `media_compose` template — actually converts, ranked by an engagement score
+  (numeric non-exposure metrics only; reach/views/impressions excluded).
+  Grouped by platform+template, never averaged across platforms (their metric
+  sets aren't the same shape). A carousel whose images disagree on template is
+  flagged ambiguous rather than guessed at. Pure read-only join — no new store.
+- **CTA-presence note on `content_check`** — a deterministic heuristic
+  (CTA-shaped phrasing or a URL in the text) surfaced as an informational note,
+  never a warning: it can't judge CTA quality, only flag likely absence, so it
+  never changes the pass/warn/block verdict.
+
+- **`swipe-file` skill** (skills 15→16) — technique research from other
+  accounts/channels: extracts reusable craft patterns (hook mechanism,
+  structure, format) for a brief or draft, explicitly pattern-only, never
+  content. The technique-research counterpart to `research-trends`'s topic
+  research. Cross-referenced from `research-trends`, `idea-input`,
+  `pipeline-orchestrator`, and `content-craft`.
+- **"What the algorithm rewards" sections** in all 6 `post-to-*` platform
+  skills — platform-marketing mechanics (what drives reach/distribution)
+  distinct from the existing copywriting-craft guidance, each carrying its own
+  dated hedge since these files are read standalone at draft time.
+- **Image-text coherence guidance** — new `content-craft` §6 plus an
+  `output-manager` Step-1 coherence bullet and example, and a matching
+  agent-judged gate in `content_check`'s checklist. Text-card copy coherence
+  only for now — matching generated/curated imagery to the concept is
+  explicitly deferred to a later phase (user's scope call).
+
+### Fixed
+- **`content-intelligence` skill doc corrected** — the observability section
+  was still labeled "UNVERIFIED — pending live credential testing" for all of
+  `analytics_*`, even though IG/FB were live-verified back in INIT-010/011.
+  Only Threads remains genuinely unresolved, and it's descoped indefinitely
+  (no credentials), not "pending."
+- **Docs audit** — `PROJECT_SPECIFICATIONS.md`'s H0 section was still marked
+  "(current)" and closed with a "decision for the user to make" sentence
+  written before the 1.0 cut and never updated afterward; H1 is now marked
+  current instead. Feature Inventory header counts (30→35 tools, 15→16
+  skills) and category listing brought current; `workflow_list`/account
+  registry/store versioning moved from "Proposed" to annotated-shipped.
+  Competitive Positioning's Analytics and Asset-management rows corrected
+  (read "scaffold"/"H2–H3" despite real shipped capability). INDIV-007's gate
+  description fixed — analytics credentials are verified; the actual gate is
+  thin history, not "unverified pending creds." `capabilities/agent/SKILLS.md`
+  (the tool-trigger index) gained 11 missing tool rows — every one of the 35
+  tools now appears — plus the same stale-"UNVERIFIED" fix applied to its
+  Observability section.
+- **`config_doctor` media providers ignored account-scoped credentials**
+  (INIT-019) — the platform section of `config_doctor` has always resolved
+  credentials per named account (`ACCOUNT__KEY` prefix); the media-provider
+  section (Cloudinary/imgbb) never did, so a media host configured only under
+  a named account was reported "missing" even though `media_upload` itself
+  already resolved it correctly. `config.ts`'s media check is now
+  account-aware, and reuses `media/upload.ts`'s own `CLOUDINARY_URL`
+  fallback logic instead of re-deriving it, so the two can't drift apart
+  again. 2 new regression tests (201 unit total).
+
 ## [1.0.0] — 2026-07-28
 
 ### Security

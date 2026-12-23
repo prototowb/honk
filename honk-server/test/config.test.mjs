@@ -42,6 +42,31 @@ test('env resolution is prefix-based; default is not a fallback', () => {
   assert.deepEqual(discoverAccounts('X_API_KEY'), ['protocode']);
 });
 
+// Regression: the media-provider block used to only ever check the bare/
+// default env keys, so a media host set up under a named account (e.g.
+// PROTOCODE__IMGBB_API_KEY) was reported "missing" even though media_upload
+// itself (media/upload.ts) already resolved account-scoped creds correctly.
+test('discovers a media provider configured only under a named account', () => {
+  delete process.env.IMGBB_API_KEY;
+  process.env.SWIVEL__IMGBB_API_KEY = 'account-scoped-key';
+
+  const r = report();
+  assert.equal(r.media.imgbb.default.configured, false);
+  assert.ok(r.media.imgbb.default.missing.includes('IMGBB_API_KEY'));
+
+  const acct = r.media.imgbb.accounts.find(a => a.name === 'swivel');
+  assert.ok(acct, 'swivel account should be discovered for imgbb');
+  assert.equal(acct.configured, true);
+});
+
+test('cloudinary account-scoped CLOUDINARY_URL one-liner is recognized', () => {
+  process.env.SWIVEL__CLOUDINARY_URL = 'cloudinary://key:secret@cloud-name';
+
+  const acct = report().media.cloudinary.accounts.find(a => a.name === 'swivel');
+  assert.ok(acct, 'swivel account should be discovered for cloudinary');
+  assert.equal(acct.configured, true);
+});
+
 test('never includes credential values, only key names', () => {
   process.env.BLUESKY_APP_PASSWORD = 'super-secret-value';
   const serialized = JSON.stringify(report());

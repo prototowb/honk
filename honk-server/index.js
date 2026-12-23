@@ -4,19 +4,30 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import * as tiktok from './adapters/tiktok.js';
 import * as instagram from './adapters/instagram.js';
 import * as facebook from './adapters/facebook.js';
+import * as threads from './adapters/threads.js';
+import * as linkedin from './adapters/linkedin.js';
 import * as queue from './queue/store.js';
 import * as media from './media/upload.js';
 import * as compose from './media/compose.js';
-import { publishAudited } from './lib/dispatch.js';
+import { previewImage } from './media/preview.js';
+import { publishAudited, sendClaimed } from './lib/dispatch.js';
+import { publishAccount, readAccount, normalizeAccount, accountLabel } from './lib/resolve-account.js';
+import { schedulerWarning } from './lib/heartbeat.js';
+import { redactSecrets } from './lib/http.js';
+import { requireCredentials } from './lib/env.js';
+import { PLATFORM_SPECS } from './lib/specs.js';
+import { fetchImage } from './lib/remote-image.js';
+import { formatSync, syncOne, targets } from './lib/sync.js';
 import { formatValidation } from './lib/validate.js';
 import { validateWithPolicy } from './lib/policy-gate.js';
 import { adapt, formatAdaptation } from './lib/adapt.js';
 import { report as configReport, formatReport, accountsOverview, formatAccounts } from './lib/config.js';
-import { normalizeScheduledAt, isPast, timezoneWarning } from './lib/schedule.js';
+import { assertFuture, normalizeScheduledAt, isPast, timezoneWarning } from './lib/schedule.js';
 import { read as auditRead, record as auditRecord, recentDuplicate } from './lib/audit.js';
 import { hashContent } from './lib/hash.js';
 import { status as rateLimitStatus } from './lib/ratelimit.js';
 import { fetchMetrics, report as analyticsReport, SUPPORTED_PLATFORMS } from './lib/analytics.js';
+import { postPerformance, templatePerformance, formatPerformance } from './lib/performance.js';
 import * as brand from './lib/brand.js';
 import * as accounts from './lib/accounts.js';
 import { tagUrl } from './lib/links.js';
@@ -26,6 +37,10 @@ import { listWorkflows, getWorkflow, formatWorkflow, formatWorkflows } from './l
 import { contentCheck, formatContentCheck } from './lib/report.js';
 import { brandSchema, formatBrandSchema } from './lib/brand-schema.js';
 import * as assets from './lib/assets.js';
+import * as campaigns from './lib/campaigns.js';
+import * as ideas from './lib/ideas.js';
+import * as posts from './lib/posts.js';
+import { overview, textOf } from './lib/plan.js';
 import { TOOLS } from './lib/tools.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +51,7 @@ function ok(text) {
     return { content: [{ type: 'text', text }] };
 }
 function err(e) {
-    return { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true };
+    return { content: [{ type: 'text', text: `Error: ${redactSecrets(e.message)}` }], isError: true };
 }
 function formatBrandProfile(p) {
     const v = (x) => Array.isArray(x) ? (x.length ? x.join(', ') : '—') : (String(x || '') || '—');
@@ -123,7 +138,40 @@ function formatResolvedVoice(r, label, profile) {
     }
     return lines.join('\n');
 }
-async function doPublish(platform, content, account, dryRun, { sponsored = false } = {}) {
+// Copy only the fields the caller actually supplied.
+function pick(a, keys) {
+    return Object.fromEntries(keys.filter(k => a[k] !== undefined && a[k] !== null && a[k] !== '').map(k => [k, a[k]]));
+}
+function formatQueueItem(i) {
+    return [
+        `${i.id}`,
+        `platform:  ${i.platform}`,
+        `account:   ${accountLabel(i.account ?? '')}`,
+        `status:    ${i.status}`,
+        `scheduled: ${i.scheduled_at ?? '—'}`,
+        `created:   ${i.created_at}`,
+        ...(i.published_at ? [`published: ${i.published_at}`] : []),
+        ...(i.post_id ? [`post id:   ${i.post_id}`] : []),
+        ...(i.sponsored ? ['sponsored: yes'] : []),
+        ...(i.campaign ? [`campaign:  ${i.campaign}`] : []),
+        ...(i.progress?.posted_ids.length ? [`already live: ${i.progress.posted_ids.join(', ')} (a retry continues after these)`] : []),
+        ...(i.error ? [`error:     ${i.error}`] : []),
+        ...(i.result ? [`result:    ${i.result}`] : []),
+        'content:', JSON.stringify(i.content, null, 2),
+    ].join('\n');
+}
+function queueLine(i) {
+    const c = i.content;
+    const text = String(c.caption ?? c.message ?? c.text ?? (Array.isArray(c.tweets) ? c.tweets[0] : '') ?? '').replace(/\s+/g, ' ').trim();
+    return `[${i.id}] ${i.platform}/${accountLabel(i.account ?? '')} | ${i.status}`
+        + (i.scheduled_at ? ` | scheduled: ${i.scheduled_at}` : '')
+        + (text ? ` | "${text.length > 80 ? text.slice(0, 77) + '…' : text}"` : '')
+        + (i.error ? `\n    ${i.error.split('\n')[0]}` : '');
+}
+async function doPublish(platform, a, fields) {
+    const content = pick(a, fields);
+    const account = publishAccount(platform, a.account);
+    const dryRun = Boolean(a.dry_run), sponsored = Boolean(a.sponsored);
     const v = validateWithPolicy(platform, content, account, { sponsored });
     if (!v.ok) {
         throw new Error(`Validation failed for ${v.label || platform}:\n` + v.errors.map(e => `  - ${e}`).join('\n'));
@@ -143,7 +191,7 @@ async function doPublish(platform, content, account, dryRun, { sponsored = false
         if (sponsored)
             extras.push('flagged sponsored');
         const extraNote = extras.length ? `\nWould also set — ${extras.join('; ')}.` : '';
-        return `DRY RUN — ${v.label} payload is valid; nothing was published.${extraNote}${warn}${notes}`;
+        return `DRY RUN — ${v.label} payload is valid for the ${accountLabel(account)} account; nothing was published.${extraNote}${warn}${notes}`;
     }
     const { summary } = await publishAudited(platform, content, account, { source: 'direct', sponsored });
     return summary + warn;
@@ -158,50 +206,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         switch (name) {
             // ── Direct publishing ───────────────────────────────────────────────
             case 'x_post_tweet':
-                return ok(await doPublish('x', { text: a.text }, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
+                return ok(await doPublish('x', a, ['text']));
             case 'x_post_thread':
-                return ok(await doPublish('x', { tweets: a.tweets }, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
-            case 'instagram_post': {
-                const igContent = { caption: a.caption };
-                if (Array.isArray(a.image_urls) && a.image_urls.length)
-                    igContent.image_urls = a.image_urls;
-                else
-                    igContent.image_url = a.image_url;
-                if (a.alt_text)
-                    igContent.alt_text = a.alt_text;
-                if (Array.isArray(a.alt_texts))
-                    igContent.alt_texts = a.alt_texts;
-                if (a.first_comment)
-                    igContent.first_comment = a.first_comment;
-                return ok(await doPublish('instagram', igContent, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
-            }
+                return ok(await doPublish('x', a, ['tweets']));
+            case 'instagram_post':
+                // image_urls wins when both are given.
+                return ok(await doPublish('instagram', a, ['caption', ...(Array.isArray(a.image_urls) && a.image_urls.length ? ['image_urls'] : ['image_url']), 'alt_text', 'alt_texts', 'first_comment']));
+            case 'facebook_post':
+                return ok(await doPublish('facebook', a, ['message', 'image_url', 'image_urls', 'link_url', 'alt_text', 'alt_texts', 'first_comment']));
+            case 'threads_post':
+                return ok(await doPublish('threads', a, ['text', 'image_url', 'image_urls', 'alt_text', 'alt_texts', 'topic_tag', 'link_url', 'reply_to_id', 'reply_control']));
+            case 'linkedin_post':
+                return ok(await doPublish('linkedin', a, ['text', 'image_url', 'image_urls', 'alt_text', 'alt_texts', 'link_url', 'link_title', 'first_comment']));
+            case 'bluesky_post':
+                return ok(await doPublish('bluesky', a, ['text']));
             case 'tiktok_post_video':
-                return ok(await doPublish('tiktok', { video_url: a.video_url, caption: a.caption, privacy_level: a.privacy_level }, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
+                return ok(await doPublish('tiktok', a, ['video_url', 'caption', 'privacy_level']));
             case 'tiktok_check_publish_status': {
-                const r = await tiktok.checkStatus(String(a.publish_id), String(a.account ?? ''));
+                const r = await tiktok.checkStatus(String(a.publish_id), publishAccount('tiktok', a.account));
                 return ok(`TikTok publish status: ${r.status}${r.fail_reason ? ` (reason: ${r.fail_reason})` : ''}`);
             }
-            case 'facebook_post': {
-                const fbContent = { message: a.message, image_url: a.image_url };
-                if (a.alt_text)
-                    fbContent.alt_text = a.alt_text;
-                if (a.first_comment)
-                    fbContent.first_comment = a.first_comment;
-                return ok(await doPublish('facebook', fbContent, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
-            }
-            case 'threads_post': {
-                const thContent = { text: a.text, image_url: a.image_url };
-                if (a.alt_text)
-                    thContent.alt_text = a.alt_text;
-                return ok(await doPublish('threads', thContent, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
-            }
-            case 'bluesky_post':
-                return ok(await doPublish('bluesky', { text: a.text }, String(a.account ?? ''), Boolean(a.dry_run), { sponsored: Boolean(a.sponsored) }));
             // ── Content intelligence ──────────────────────────────────────────────
             case 'content_validate':
-                return ok(formatValidation(validateWithPolicy(String(a.platform), a.content, String(a.account ?? ''), { sponsored: Boolean(a.sponsored) })));
+                return ok(formatValidation(validateWithPolicy(String(a.platform), a.content, readAccount(a.account), { sponsored: Boolean(a.sponsored) })));
             case 'content_check': {
-                const r = contentCheck(String(a.platform), a.content, String(a.account ?? ''), {
+                const r = contentCheck(String(a.platform), a.content, readAccount(a.account), {
                     sponsored: Boolean(a.sponsored),
                     scheduled_at: a.scheduled_at != null ? String(a.scheduled_at) : null,
                     duplicateWindowHours: a.within_hours ?? 168,
@@ -213,31 +242,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             case 'config_doctor':
                 return ok(formatReport(configReport()));
             case 'account_info': {
-                const mod = { instagram, facebook }[String(a.platform)];
+                const mod = { instagram, facebook, threads, linkedin }[String(a.platform)];
                 if (!mod)
-                    throw new Error(`account_info not available for "${a.platform}". Supported: instagram, facebook.`);
-                const p = await mod.getProfile(String(a.account ?? ''));
+                    throw new Error(`account_info not available for "${a.platform}". Supported: instagram, facebook, threads, linkedin.`);
+                // One account for both the credentials and the brand kit it seeds.
+                const acct = readAccount(a.account);
+                const spec = PLATFORM_SPECS[String(a.platform)];
+                requireCredentials(spec.label, spec.credentials, acct);
+                const p = await mod.getProfile(acct);
                 let seedNote = '';
                 let permanentIconUrl = p.icon_url ?? null;
                 if (a.seed_brand_kit && (p.handle || p.icon_url)) {
-                    const brandAccount = a.account ?? brand.getActive();
                     const patch = { visual: {} };
                     if (p.handle)
                         patch.visual.handle = p.handle;
                     if (p.icon_url) {
                         try {
-                            const imgRes = await fetch(p.icon_url);
-                            if (imgRes.ok) {
-                                const buf = Buffer.from(await imgRes.arrayBuffer());
-                                const up = await media.upload(null, null, String(a.account ?? ''), buf, 'profile-icon.png');
-                                permanentIconUrl = up.url;
-                            }
+                            const { buffer } = await fetchImage(p.icon_url);
+                            permanentIconUrl = (await media.upload(null, null, acct, buffer, 'profile-icon.png')).url;
                         }
                         catch { /* keep raw CDN URL as fallback */ }
                         patch.visual.icon_url = permanentIconUrl;
                     }
-                    brand.set(patch, brandAccount);
-                    const label = brandAccount || 'default';
+                    brand.set(patch, acct);
+                    const label = accountLabel(acct);
                     const updated = [
                         p.handle && `handle → ${p.handle}`,
                         permanentIconUrl && 'icon_url → set',
@@ -248,15 +276,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 // account switcher / brand_voice list don't need a live API round
                 // trip. Best-effort — a registry hiccup must never fail this read.
                 try {
-                    accounts.recordHandle(String(a.account ?? ''), p.platform, {
+                    accounts.recordHandle(acct, p.platform, {
                         id: p.id, handle: p.handle, name: p.name, icon_url: permanentIconUrl,
                     });
                 }
                 catch { /* cache is best-effort */ }
-                return ok(`${p.platform}${a.account ? `/${a.account}` : ''} profile:\n`
+                return ok(`${p.platform}/${accountLabel(acct)} profile:\n`
                     + `  name:   ${p.name ?? '(none)'}\n`
                     + `  handle: ${p.handle ?? '(none set)'}\n`
                     + `  id:     ${p.id}\n`
+                    + (p.followers !== null ? `  followers: ${p.followers}\n` : '')
                     + `  icon:   ${p.icon_url ?? '(none)'}`
                     + seedNote);
             }
@@ -306,7 +335,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 return ok(`Brand profile (${label}):\n\n${formatBrandProfile(current)}${activeSuffix}`);
             }
             case 'link_tag': {
-                const profile = brand.getOrEmpty(String(a.account ?? ''));
+                const profile = brand.getOrEmpty(readAccount(a.account));
                 const defaults = (profile.links && profile.links.utm_defaults) || {};
                 const merged = { ...defaults, ...(a.params || {}) };
                 if (a.platform) {
@@ -322,7 +351,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             case 'duplicate_check': {
                 const hours = a.within_hours ?? 168;
                 const hash = hashContent(a.content);
-                const dup = recentDuplicate({ platform: String(a.platform), content_hash: hash, withinMs: hours * 3600 * 1000 });
+                const dup = recentDuplicate({ platform: String(a.platform), account: readAccount(a.account), content_hash: hash, withinMs: hours * 3600 * 1000 });
                 if (!dup)
                     return ok(`No duplicate — no identical ${a.platform} publish in the last ${hours}h (content hash #${hash}).`);
                 return ok(`⚠ Possible duplicate — identical content (hash #${hash}) was published to `
@@ -331,7 +360,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                     + `\nConfirm with the user before reposting.`);
             }
             case 'best_time': {
-                const result = bestTimes({ platform: String(a.platform), count: a.count, account: String(a.account ?? '') });
+                const result = bestTimes({ platform: String(a.platform), count: a.count, account: readAccount(a.account) });
                 return ok(formatBestTimes(result));
             }
             case 'workflow_list': {
@@ -344,7 +373,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 return ok(formatWorkflows(listWorkflows()));
             }
             case 'brief_schema': {
-                const profile = brand.get(String(a.account ?? ''));
+                const profile = brand.get(readAccount(a.account));
                 return ok(formatBriefSchema(briefSchema(profile)));
             }
             case 'brand_schema': {
@@ -366,7 +395,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             case 'schedule_check': {
                 const normalized = normalizeScheduledAt(a.scheduled_at);
                 const tzWarn = timezoneWarning(a.scheduled_at);
-                return ok(`Normalized: ${normalized}\nIn the past: ${isPast(normalized) ? 'yes — would dispatch on next scheduler tick' : 'no'}`
+                return ok(`Normalized: ${normalized}\nIn the past: ${isPast(normalized) ? 'yes — queue_add would refuse it' : 'no'}`
                     + (tzWarn ? `\n⚠ ${tzWarn}` : ''));
             }
             // ── Observability ─────────────────────────────────────────────────────
@@ -379,64 +408,170 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 return ok(`Rate-limit responses seen:\n${lines.join('\n')}`);
             }
             case 'analytics_fetch': {
-                const metrics = await fetchMetrics(String(a.platform), String(a.post_id), String(a.account ?? ''));
+                const acct = readAccount(a.account);
+                const spec = PLATFORM_SPECS[String(a.platform)];
+                if (spec)
+                    requireCredentials(spec.label, spec.credentials, acct);
+                const metrics = await fetchMetrics(String(a.platform), String(a.post_id), acct);
                 const lines = Object.entries(metrics).map(([k, v]) => `  ${k}: ${v}`);
                 return ok(`Metrics for ${a.platform} post ${a.post_id}:\n${lines.join('\n') || '  (none returned)'}`);
             }
+            case 'analytics_sync': {
+                const wanted = a.account === undefined ? undefined : normalizeAccount(a.account);
+                const results = [];
+                for (const t of targets(a.platform, wanted))
+                    results.push(await syncOne(t, { limit: Math.min(Number(a.limit) || 25, 50) }));
+                return ok(formatSync(results));
+            }
             case 'analytics_report': {
                 const snaps = analyticsReport({ platform: a.platform, post_id: a.post_id, limit: a.limit });
+                const p = a.post_id ? posts.list({ platform: a.platform, limit: -1 }).find(x => x.post_id === a.post_id) : undefined;
+                const text = p ? `${p.platform} post, ${p.published_at.slice(0, 10)}${p.permalink ? `, ${p.permalink}` : ''}\n${textOf(p.content) || '(no text on record)'}\n\n` : '';
                 if (snaps.length === 0)
-                    return ok(`No analytics snapshots yet. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`);
+                    return ok(`${text}No analytics snapshots yet. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`);
                 const lines = snaps.map(s => `${s.ts} | ${s.platform}${s.account ? `/${s.account}` : ''} | ${s.post_id} | ${JSON.stringify(s.metrics)}`);
-                return ok(`${snaps.length} snapshot(s):\n${lines.join('\n')}`);
+                return ok(`${text}${snaps.length} snapshot(s):\n${lines.join('\n')}`);
+            }
+            case 'analytics_performance': {
+                const filter = { platform: a.platform, account: a.account === undefined ? undefined : normalizeAccount(a.account) };
+                const posts = postPerformance(filter);
+                const templates = templatePerformance(filter);
+                return ok(formatPerformance(posts, templates, { limit: a.limit ?? 20, filter }));
             }
             // ── Queue ────────────────────────────────────────────────────────────
             case 'queue_add': {
+                const platform = String(a.platform);
+                const account = publishAccount(platform, a.account);
+                const content = (a.content ?? {});
                 const scheduledAt = normalizeScheduledAt(a.scheduled_at ?? null);
-                const sponsored = Boolean(a.sponsored);
-                const v = validateWithPolicy(String(a.platform), a.content, String(a.account ?? ''), { sponsored });
-                const item = queue.add(String(a.platform), a.content, scheduledAt, String(a.account ?? ''), a.draft ? 'draft' : 'pending', sponsored);
-                const note = v.notes && v.notes.length ? `\n${v.notes.map(n => `  - ${n}`).join('\n')}` : '';
-                const warn = (v.ok
-                    ? (v.warnings.length ? `\n⚠ ${v.warnings.join('; ')}` : '')
-                    : `\n⚠ Content has validation errors (saved anyway):\n` + v.errors.map(e => `  - ${e}`).join('\n')) + note;
-                const past = (!a.draft && scheduledAt && isPast(scheduledAt)) ? `\n⚠ scheduled_at is in the past — will dispatch on next scheduler tick.` : '';
+                const sponsored = Boolean(a.sponsored), draft = Boolean(a.draft);
+                if (!draft)
+                    assertFuture(scheduledAt);
+                const v = validateWithPolicy(platform, content, account, { sponsored });
+                if (!v.ok && !draft)
+                    throw new Error(`Not queued: this post would be refused when it is sent.\n${v.errors.map(e => `  - ${e}`).join('\n')}\nFix it, or save it with draft:true.`);
+                const item = queue.add(platform, content, scheduledAt, account, draft ? 'draft' : 'pending', sponsored);
                 const tzWarn = scheduledAt ? timezoneWarning(a.scheduled_at) : '';
-                const draftNote = a.draft ? `\nDraft — held for review; won't publish until promoted (queue_update status:"pending" or queue_dispatch).` : '';
-                return ok(`${a.draft ? 'Draft saved' : 'Queued'}! ID: ${item.id}\nPlatform: ${item.platform}\nStatus: ${item.status}${item.account ? `\nAccount: ${item.account}` : ''}${item.scheduled_at ? `\nScheduled: ${item.scheduled_at}` : ''}${draftNote}${past}${tzWarn ? `\n⚠ ${tzWarn}` : ''}${warn}`);
+                const lines = [
+                    `${draft ? 'Draft saved' : 'Queued'}! ID: ${item.id}`,
+                    `Platform: ${platform}`, `Status: ${item.status}`, `Account: ${accountLabel(account)}`,
+                    ...(scheduledAt ? [`Scheduled: ${scheduledAt}`] : []),
+                    ...(draft ? [`Draft: held for review, never sent automatically. Promote it with queue_update(status:"pending") or send it with queue_dispatch.`] : []),
+                    ...(!draft && !scheduledAt ? ['No time set: it waits until you send it with queue_dispatch.'] : []),
+                    ...(!v.ok ? ['⚠ Must be fixed before it can be sent:', ...v.errors.map(e => `  - ${e}`)] : []),
+                    ...(v.warnings.length ? [`⚠ ${v.warnings.join('; ')}`] : []),
+                    ...(tzWarn ? [`⚠ ${tzWarn}`] : []),
+                    ...(!draft && scheduledAt && schedulerWarning() ? [schedulerWarning()] : []),
+                    ...(v.notes ?? []).map(n => `  - ${n}`),
+                ];
+                return ok(lines.join('\n'));
             }
             case 'queue_list': {
-                const items = queue.list({ status: a.status, platform: a.platform });
+                if (a.id)
+                    return ok(formatQueueItem(queue.get(String(a.id))));
+                queue.recoverStale();
+                const items = queue.list({ status: a.status, platform: a.platform })
+                    .filter(i => a.campaign === undefined || i.campaign === campaigns.slug(String(a.campaign)));
                 if (items.length === 0)
-                    return ok('Queue is empty.');
-                const lines = items.map(i => `[${i.id}] ${i.platform} | ${i.status}${i.scheduled_at ? ` | scheduled: ${i.scheduled_at}` : ''} | created: ${i.created_at}`);
-                return ok(`${items.length} item(s):\n${lines.join('\n')}`);
+                    return ok(a.status || a.platform || a.campaign ? 'No matching queue items.' : 'Queue is empty.');
+                const waiting = items.some(i => i.status === 'pending' && i.scheduled_at);
+                return ok([`${items.length} item(s):`, ...items.map(queueLine), ...(waiting && schedulerWarning() ? ['', schedulerWarning()] : [])].join('\n'));
             }
             case 'queue_update': {
-                const item = queue.update(String(a.id), a.updates);
-                return ok(`Updated ${item.id}: ${JSON.stringify(a.updates)}`);
+                const u = (a.updates ?? {});
+                const allowed = ['content', 'scheduled_at', 'account', 'status', 'sponsored'];
+                const unknown = Object.keys(u).filter(k => !allowed.includes(k));
+                if (unknown.length)
+                    throw new Error(`Can't update ${unknown.join(', ')}. Editable: ${allowed.join(', ')}.`);
+                if (u.content !== undefined && (typeof u.content !== 'object' || u.content === null || Array.isArray(u.content)))
+                    throw new Error('content must be an object of fields to change.');
+                const current = queue.get(String(a.id));
+                const edit = {
+                    ...(u.content !== undefined ? { content: u.content } : {}),
+                    ...(u.scheduled_at !== undefined ? { scheduled_at: normalizeScheduledAt(u.scheduled_at) } : {}),
+                    ...(u.account !== undefined ? { account: publishAccount(current.platform, u.account || 'default') } : {}),
+                    ...(u.status !== undefined ? { status: String(u.status) } : {}),
+                    ...(u.sponsored !== undefined ? { sponsored: Boolean(u.sponsored) } : {}),
+                };
+                const status = edit.status ?? current.status;
+                if (status === 'pending')
+                    assertFuture(edit.scheduled_at === undefined ? current.scheduled_at : edit.scheduled_at);
+                const item = queue.edit(String(a.id), edit);
+                const v = validateWithPolicy(item.platform, item.content, item.account ?? '', { sponsored: item.sponsored ?? false });
+                const reopened = current.status === 'pending' && item.status === 'draft' && !u.status;
+                return ok(`Updated.${reopened ? ` This was approved as part of campaign "${item.campaign}". It is a draft again and needs approval.` : ''}\n${formatQueueItem(item)}`
+                    + (v.ok || item.status === 'published' ? '' : `\n⚠ Must be fixed before it can be sent:\n${v.errors.map(e => `  - ${e}`).join('\n')}`)
+                    + (item.status === 'pending' && item.scheduled_at && schedulerWarning() ? `\n${schedulerWarning()}` : ''));
             }
             case 'queue_remove': {
                 const item = queue.remove(String(a.id));
-                return ok(`Removed ${item.id} (${item.platform})`);
+                return ok(`Removed ${item.id} (${item.platform}, was ${item.status}).${item.status === 'published' ? ' The post itself is still live.' : ''}`);
             }
             case 'queue_dispatch': {
+                queue.recoverStale();
                 const item = queue.get(String(a.id));
                 if (a.dry_run) {
                     const v = validateWithPolicy(item.platform, item.content, item.account ?? '', { sponsored: item.sponsored ?? false });
                     auditRecord({ platform: item.platform, account: item.account || null, source: 'queue', status: 'dry_run', content_hash: hashContent(item.content) });
                     const note = v.notes && v.notes.length ? `\nPolicy:\n` + v.notes.map(n => `  - ${n}`).join('\n') : '';
-                    return ok(`DRY RUN — ${item.id} (${item.platform}) ${v.ok ? 'is valid; not published.' : 'has errors:\n' + v.errors.map(e => `  - ${e}`).join('\n')}${note}`);
+                    return ok(`DRY RUN — ${item.id} (${item.platform}/${accountLabel(item.account ?? '')}) ${v.ok ? 'is valid; not published.' : 'has errors:\n' + v.errors.map(e => `  - ${e}`).join('\n')}${note}`);
                 }
-                queue.update(String(a.id), { status: 'dispatched' });
-                try {
-                    const { summary } = await publishAudited(item.platform, item.content, item.account ?? '', { source: 'queue', sponsored: item.sponsored ?? false });
-                    queue.update(String(a.id), { status: 'published', published_at: new Date().toISOString(), result: summary });
-                    return ok(`Dispatched!\n${summary}`);
+                const from = ['draft', 'pending', 'failed', 'missed', ...(a.force ? ['unknown'] : [])];
+                const claimed = queue.claim(item.id, from);
+                if (!claimed) {
+                    const now = queue.get(item.id);
+                    throw new Error(now.status === 'unknown'
+                        ? `${item.id} may already be live: ${now.error ?? 'its last attempt had no clear result.'}\nCheck ${item.platform} first. If it is live, run queue_update(status:"published"). If it is not, send it again with force:true.`
+                        : `${item.id} is ${now.status}, so it was not sent${now.status === 'published' ? ' again. To repost, queue it as a new item' : ''}.`);
                 }
-                catch (e) {
-                    queue.update(String(a.id), { status: 'failed', error: e.message });
-                    throw e;
+                const r = await sendClaimed(claimed, 'queue');
+                if (r.status !== 'published')
+                    throw new Error(`${r.status === 'unknown' ? 'Outcome unknown' : 'Not published'}: ${r.message}`);
+                return ok(`Dispatched!\n${r.message}`);
+            }
+            // ── Planning (INIT-026) ───────────────────────────────────────────────
+            case 'plan_overview':
+                queue.recoverStale();
+                return ok(overview(readAccount(a.account), {
+                    ...(a.days != null ? { days: Number(a.days) } : {}), ...(a.per_week != null ? { perWeek: Number(a.per_week) } : {}),
+                }));
+            case 'idea': {
+                const account = readAccount(a.account);
+                const fields = pick(a, ['text', 'source', 'status']);
+                switch (a.action ?? 'list') {
+                    case 'add': return ok(`Saved.\n${ideas.formatIdea(ideas.add(String(a.text ?? ''), { account, source: fields.source }))}`);
+                    case 'update': return ok(`Updated.\n${ideas.formatIdea(ideas.update(String(a.id), fields))}`);
+                    case 'list': {
+                        const found = ideas.list({ account, status: fields.status ?? 'open' });
+                        return ok(found.length ? found.map(ideas.formatIdea).join('\n') : `No ${fields.status ?? 'open'} ideas for ${accountLabel(account)}.`);
+                    }
+                    default: throw new Error(`Unknown action "${a.action}". One of: add, list, update.`);
+                }
+            }
+            case 'campaign': {
+                const name = String(a.name ?? '');
+                const ids = Array.isArray(a.ids) && a.ids.length ? a.ids.map(String) : undefined;
+                switch (a.action) {
+                    case 'create':
+                    case 'add': {
+                        const items = a.items;
+                        const account = publishAccount(String((Array.isArray(items) && items[0]?.platform) || ''), a.account);
+                        const c = campaigns.create(name, account, items, { add: a.action === 'add' });
+                        return ok([`Saved ${c.items.length} draft(s). Nothing is sent until they are approved.`, ...c.notes.map(n => `  ${n}`), '', campaigns.show(c.name)].join('\n'));
+                    }
+                    case 'show': return ok(campaigns.show(name, { ids }));
+                    case 'approve': {
+                        const done = campaigns.approve(name, String(a.review ?? ''), { ids });
+                        return ok([`Approved. ${done.length} post(s) will be sent at their times:`, ...done.map(queueLine), ...(schedulerWarning() ? ['', schedulerWarning()] : [])].join('\n'));
+                    }
+                    case 'hold': {
+                        const r = campaigns.hold(name, { ids });
+                        return ok(`${r.held} post(s) stopped and turned back into drafts.${r.sending ? ` ${r.sending} is being sent right now and can't be stopped.` : ''}`);
+                    }
+                    case 'shift': return ok(['Moved. These are drafts now and need approval at their new times:', ...campaigns.shift(name, Number(a.days), { ids }).map(queueLine)].join('\n'));
+                    case 'discard': return ok(`Deleted ${campaigns.discard(name, { ids })} draft(s). Approved, sent and missed posts were left alone.`);
+                    case 'list': return ok(campaigns.list(a.account === undefined ? undefined : normalizeAccount(a.account)));
+                    default: throw new Error(`Unknown action "${a.action}". One of: create, add, show, approve, hold, shift, discard, list.`);
                 }
             }
             // ── Asset registry (DAM seed, INIT-013) ───────────────────────────────
@@ -476,33 +611,46 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }
             // ── Media ──────────────────────────────────────────────────────────────
             case 'media_compose': {
-                const brandAccount = a.account ?? brand.getActive();
-                const visual = (brand.get(brandAccount) || {}).visual || {};
-                const { template, variables, appliedFromKit } = compose.resolveVisualVars(a, visual);
-                if (!template)
+                const account = readAccount(a.account);
+                const visual = (brand.get(account)?.visual ?? {});
+                const { slides, preview, provider, ...args } = a;
+                const { template, variables, appliedFromKit } = compose.resolveVisualVars(args, visual);
+                if (!slides && !template)
                     throw new Error('media_compose needs a `template` (or set visual.default_template in the brand kit via brand_voice).');
-                const result = await compose.compose(template, variables, { provider: a.provider ?? undefined, account: String(a.account ?? '') });
-                // Asset registry (INIT-013): the brand kit's identity media are assets
-                // too — register the kit's logo/icon URLs (dedupe by URL) best-effort.
+                // Slides that all name their own template don't use the kit's default.
+                const applied = Array.isArray(slides) && slides.every(s => s?.template) ? appliedFromKit.filter(k => k !== 'default_template') : appliedFromKit;
+                const rendered = slides
+                    ? await compose.renderSet(slides, { ...variables, ...(template ? { template } : {}) })
+                    : [await compose.render(template, variables)];
+                const warnings = rendered.flatMap((x, i) => x.warnings.map(w => slides ? `slide ${i + 1}: ${w}` : w));
+                const image = { type: 'image', data: (await previewImage(rendered)).toString('base64'), mimeType: 'image/jpeg' };
+                const lines = [
+                    `${preview ? 'Preview of' : 'Composed'} ${slides ? `${rendered.length} slides` : rendered[0].template} (${rendered[0].width}×${rendered[0].height}, ${accountLabel(account)} brand)`,
+                    ...(applied.length ? [`Brand kit applied: ${applied.join(', ')}`] : []),
+                    ...warnings.map(w => `⚠ ${w}`),
+                ];
+                if (preview) {
+                    lines.push('Nothing was uploaded. Look at the image, show it to the user, then call again without preview to get public URLs.');
+                    return { content: [{ type: 'text', text: lines.join('\n') }, image] };
+                }
+                const uploaded = [];
+                for (const x of rendered)
+                    uploaded.push(await compose.uploadRendered(x, { provider: provider, account }));
+                lines.push(`Uploaded to ${[...new Set(uploaded.map(u => u.provider))].join(' and ')}.`, slides ? `image_urls: ${JSON.stringify(uploaded.map(u => u.url))}` : `Public URL: ${uploaded[0].url}`);
+                // Asset registry (INIT-013): the brand kit's identity media are assets too.
                 const v = visual;
                 for (const [kind, u] of [['logo', v.logo_url], ['icon', v.icon_url]]) {
-                    if (typeof u === 'string' && u) {
-                        try {
-                            assets.register({ url: u, source: 'brand-kit', tags: ['brand-kit', kind], ...(brandAccount ? { account: brandAccount } : {}) });
-                        }
-                        catch { /* best-effort */ }
+                    if (!u)
+                        continue;
+                    try {
+                        assets.register({ url: u, source: 'brand-kit', tags: ['brand-kit', kind], ...(account ? { account } : {}) });
                     }
+                    catch { /* best-effort */ }
                 }
-                const activeNote = brandAccount && !a.account
-                    ? `\n(brand kit from active account '${brandAccount}')` : '';
-                return ok(`Composed ${result.template} (${result.dimensions.width}×${result.dimensions.height})\n`
-                    + `Uploaded to ${result.provider}!\nPublic URL: ${result.url}`
-                    + (result.public_id ? `\nPublic ID: ${result.public_id}` : '')
-                    + (appliedFromKit.length ? `\n(brand kit applied: ${appliedFromKit.join(', ')})` : '')
-                    + activeNote);
+                return { content: [{ type: 'text', text: lines.join('\n') }, image] };
             }
             case 'media_upload': {
-                const result = await media.upload(String(a.file_path), a.provider ?? null, String(a.account ?? ''));
+                const result = await media.upload(String(a.file_path), a.provider ?? null, readAccount(a.account));
                 return ok(`Uploaded to ${result.provider}!\nPublic URL: ${result.url}`
                     + (result.public_id ? `\nPublic ID: ${result.public_id}` : '')
                     + (result.bytes ? `\nSize: ${(result.bytes / 1024).toFixed(1)} KB` : ''));

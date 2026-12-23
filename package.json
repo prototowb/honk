@@ -13,6 +13,6 @@
     "test": "npm --prefix honk-server test"
   },
   "engines": {
-    "node": ">=21.0.0"
+    "node": ">=22.13.0"
   }
 }

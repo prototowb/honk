@@ -5,13 +5,13 @@
 ## Current State
 
 ```yaml
-project_phase: "Beta-Prep"
+project_phase: "Post-1.0 (H1 entry criteria met — see PROJECT_SPECIFICATIONS Horizon Roadmap)"
 project_name: "Honk"
 framework: "MCP server + Claude skills"
 project_type: "AI-native social publishing plugin"
 initialization_date: "2026-06-10"
-current_sprint: "Beta-Prep"
-version: "0.3.0-alpha"
+current_sprint: "None active"
+version: "1.0.0"
 ```
 
 ## Sprint Beta-Prep — Complete (non-UI capabilities)
@@ -38,22 +38,43 @@ Branch: `feature/ALPHA-009-content-foundations`.
 
 ## Active Tickets
 
-**None in progress.** Latest session (2026-07-27/28) pushed `development` (27
-commits, previously stranded in a creds-less sandbox), shipped **INIT-014**
-(account registry v1 — `accounts.json`, H1) and **INIT-015** (live
-re-verification — real IG+FB publish, caught + fixed a live bug in the
-account registry along the way) — see *Completed* — descoped the
-npm publish plan indefinitely (see *Descoped*), and healed doc rot found in
-the process: `README.md` had never actually been swept for the SPMC→Honk
-rename (title/paths/bins/credential-file/skill-count/test-count all stale)
-despite this file claiming that rename complete; two H0 goals in
-PROJECT_SPECIFICATIONS.md had shipped (INIT-008, INIT-011) but sat unchecked;
-the 1.0 definition's "npm package public" clause was rewritten to drop the
-public-registry requirement (user decision); the last open item, `npm audit`
-(5 vulnerabilities found), was resolved same-day via `npm audit fix`
-(lockfile-only bump, gates reverified green — see SESSION_HANDOFF). **Every
-H0/1.0 criterion now checks out. Deciding whether/when to cut `v1.0.0` is the live
-open question** — see `SESSION_HANDOFF.md` → NEXT.
+**INIT-023** (Threads + LinkedIn) waits for the user's tokens. Everything else from the
+2026-12-22 rework (INIT-020 to INIT-025) is done and in *Completed*.
+
+**Why the rework (2026-12-22).** The user reported that Honk "performs really badly". Live
+numbers: the median post reaches 1 account (21 Instagram and 24 Facebook posts, 50 reach in
+total), and the two accounts have 5 and 3 followers. All 7 "comments" Honk had counted were
+its own.
+Nothing was published after August, and no scheduler was running. So the problem is
+distribution first, then content without a point of view of its own; hooks, templates and
+posting times can't be judged on such numbers. User decisions that day: Threads and LinkedIn,
+no video for now, SQLite, autostart after the safety fixes.
+
+<details><summary>Earlier sessions</summary>
+
+**2026-07-29 session:** researched what closes the H1 gap between "v1.0.0 is
+cut" and "output actually converts" — found the bottleneck wasn't accrued
+analytics history (the documented data-gate on INDIV-007/A-B-variants/content
+recycling), it was that no code joined the stores that already existed. Shipped
+**INIT-016** (see *Completed*) to close that: a real analytics performance
+rollup, template↔post attribution via the asset registry, and a CTA-presence
+note on `content_check`. Also manually drained the 11-job analytics follow-up
+backlog (stalled since 2026-07-06 — the scheduler wasn't running continuously)
+and started the scheduler for this machine session; a permanent Windows
+Scheduled Task hit `Access is denied` on this account/session — a launcher
+script + the exact command are left for the user to register it themselves.
+User then reframed "conversion efficiency and output UX" with a second angle —
+known platform-marketing technique, copy/image quality, and learning technique
+from other channels — scoping imagery-generation to a later phase, text-card
+coherence now. Shipped **INIT-017** (see *Completed*). Closing it surfaced two
+stale docs (`agent/SKILLS.md` missing tool rows, `PROJECT_SPECIFICATIONS.md`'s
+stale counts) — user asked for a full audit rather than a quick patch, which
+found more than those two (stale pre-1.0-cut framing, two wrong Competitive
+Positioning rows, an outdated INDIV-007 gate description). Shipped **INIT-018**
+(see *Completed*). H1 (delegation + first UI) remains open past all three —
+see `SESSION_HANDOFF.md` → NEXT.
+
+</details>
 
 ## Completed Tickets
 
@@ -117,6 +138,17 @@ open question** — see `SESSION_HANDOFF.md` → NEXT.
 | INIT-013 | **Asset registry v1 — the DAM seed** (H2 item pulled forward; first Brand OS platform brick). `lib/assets.ts` versioned store (`assets.json`, INIT-008 contract): id, content **hash** (dedupe at register — identical bytes under a new URL extend one asset), provider URL(s), dimensions, **rights/expiry**, tags, **usage per post from day one** (R2 takeaway). Auto-registration: `media_upload` (external calls) + `media_compose` (template+dims; kit logo/icon registered as `brand-kit` assets). `publishAudited` chokepoint records usage (post_id join) + appends a deterministic **expiry WARN** to the summary; `content_check` folds the same warn into the report (never a block — judgment stays with the user). Tools **32→34**: `asset_list` (filters: source/tag/account/template/expired/used; query by id/hash/URL), `asset_update` (rights_note, rights_expires_at, tags). All registry hooks best-effort — a registry failure can never fail an upload or a live post. 171 unit (+11) + 49-check smoke (+2) + build:check + pack:smoke green | ✅ Done |
 | INIT-014 | **Account registry v1** (H1 — `brand-active.json` "grows into `accounts.json`", credential × brand × handles). New `lib/accounts.ts`: versioned store (INIT-008 contract) still owning the active pointer (`brand.getActive`/`setActive` now delegate to it; legacy `brand-active.json` read-only-seeded on first read, no migration step) and now caching each account's channel handle from `account_info` (id/handle/name/icon_url) so `brand_voice list` shows it without a live API call. Scope held to exactly the H1 line — credential presence (env) and brand-profile existence (`brand.json`) stay live-computed in `config.ts`, not duplicated. Registry keys lowercase-normalized (matches `accountsOverview()`'s existing join); the active pointer itself stays raw-case (brand.json/env() key off it). Tools stay 34 — no new tool, richer `brand_voice list` + `account_info` output on unchanged call shapes. 180 unit (+9) + 49-check smoke (unchanged, regression-verified) + build:check + pack:smoke green | ✅ Done |
 | INIT-015 | **Live re-verification + a live-caught bug** — prep for a real publish surfaced that `config_doctor`/credentials were genuinely live-valid (not just present) via a real `account_info` call against IG+FB (`protocode`), which was also the **first live exercise of INIT-014's `account_info`→registry cache path** — and it immediately found a real bug: `formatAccounts` rendered `instagram=@@protocode_` (double `@`) because the adapters (`instagram.ts`/`facebook.ts` `getProfile`) already prefix `@` onto the handle before it reaches the registry. Fixed + 3 new unit tests (183 unit total) + reconfirmed live. Then a full build-in-public post (about exactly this: live-testing catching what mocks can't) went through content-craft → `media_compose` (square-tall) → `content_check` **PASS** (both platforms) → explicit user approval → published live: **IG** `17891013474664651`, **FB** `105275157663337_1439990154821526`. Confirms the `@modelcontextprotocol/sdk` 1.30.0 bump (INIT-audit-fix, same session) didn't break the publish path. Tools stay 34; 183 unit + 49-check smoke + build:check + pack:smoke green | ✅ Done |
+| INIT-016 | **Output performance foundations** — closes the gap found researching "what would improve conversion efficiency and output UX": the plumbing to ever answer "which post/template converts" didn't exist, independent of the analytics-history data-gate blocking INDIV-007/A-B-variants/content-recycling. (1) `lib/performance.ts` — read-only join of `analytics.ts` snapshots to `assets.ts` template usage (shared platform+post_id key, INIT-013); `postPerformance`/`templatePerformance` rank by an engagement score (numeric non-exposure metrics only — reach/views/impressions excluded); **grouped by platform+template, never averaged across platforms** (different metric shapes); a carousel whose images disagree on template is flagged ambiguous rather than guessed. New tool `analytics_performance` (**tools 34→35**), diagnostic "not enough data yet" messaging verified against the real `~/.honk` store (near-zero overlap today — the asset registry postdates most stored analytics; expected, not a bug). (2) `lib/cta-check.ts` — deterministic CTA/link-presence heuristic folded into `content_check` as a **note, informational only** (never flips the pass/warn/block verdict — a regex is a proxy, not ground truth, same reasoning as the existing banned_topics note). content-intelligence skill doc corrected: IG/FB analytics were stale-labeled "unverified" despite INIT-010/011 live-verifying them; only Threads is genuinely unresolved (descoped, not pending). 199 unit (+16) + 51-check smoke (+2) + build:check + pack:smoke green | ✅ Done |
+| INIT-017 | **Craft-technique skills** — the second half of the conversion/output-UX research: known platform-marketing mechanics, copy/image coherence, and a way to learn technique from other channels, distinct from INIT-016's analytics plumbing. (1) New **`swipe-file` skill** (skills 15→16, **2 craft** now) — technique research from other accounts/channels (hook mechanism, structure, format), explicitly **pattern-only, never content**; cross-referenced from `research-trends` (topic research, its sibling), `idea-input`, `pipeline-orchestrator`, `content-craft`. (2) All 6 `post-to-*` skills gained a **"What the algorithm rewards"** subsection — platform mechanics distinct from the existing copywriting-craft bullets; trimmed during review to drop unverifiable specifics (no invented reach percentages or timing windows) and to route timing/cadence to `best_time` rather than asserting numbers in prose that would drift from it; every subsection carries its own dated hedge (a repo-wide convention — `best_time`, the six descoped/experimental publish tools — not just a single central disclaimer, since each platform file is read standalone at draft time). (3) **Image-text coherence** — new content-craft §6 + an output-manager Step-1 coherence bullet+example (text-card copy only; matching generated/curated imagery to the concept explicitly deferred, per user's scope call). Wired into `content_check`'s `AGENT_GATES` (one line, agent-judged — a coherence check isn't machine-verifiable) plus the matching tools.ts/content-intelligence.md description text. Tools stay 35. 199 unit + 51-check smoke (unchanged, regression-verified — prose + one static-array line) + build:check + pack:smoke green | ✅ Done |
+| INIT-018 | **Docs audit** — user asked for a full audit of the two staleness issues flagged closing INIT-017 (`capabilities/agent/SKILLS.md`, `PROJECT_SPECIFICATIONS.md`), which surfaced more than those two: `PROJECT_SPECIFICATIONS.md`'s H0 section header still read **"(current)"** and closed with "whether/when to cut v1.0.0 is a decision for the user to make" — both written pre-cut, never updated after the actual 2026-07-28 cut; **H1 now marked current** instead. Feature Inventory header counts (30→35 tools, 15→16 skills) and category paragraph updated; `workflow_list`/account-registry/store-versioning correctly moved from "Proposed" to annotated-shipped (matching the asset-registry line's existing pattern); Competitive Positioning's Analytics/Asset-management rows corrected (were "scaffold"/"H2–H3" despite INIT-010/011/013/016 shipping real capability); INDIV-007's gate description fixed (said "unverified pending creds" — analytics creds are verified, the actual gate is thin history, 3 template groups). **Deliberately left alone:** INDIV-004/005/006's frozen backlog-plan bodies (still written forward-looking despite "✅ shipped" headers) — confirmed this is the doc's own consistent convention (header carries status, body stays a historical record) across three sections, not drift. `capabilities/agent/SKILLS.md` (tool-trigger index) gained 11 missing rows (`content_check`, `account_info`, `link_tag`, `duplicate_check`, `best_time`, `brief_schema`, `workflow_list`, `analytics_performance`, `media_upload`, `asset_list`, `asset_update` — every one of the 35 tools now appears) plus a new "Asset Registry" section and the same stale-"UNVERIFIED"-Observability-header fix INIT-016 already made in `content-intelligence.md`. Docs-only; tools/skills counts unchanged from INIT-017. 199 unit + 51-check smoke + build:check + pack:smoke green (unaffected — no code touched) | ✅ Done |
+| INIT-019 | **`config_doctor` media providers ignored account-scoped credentials** — user-reported discrepancy: a separate agent session's `config_doctor` call said Cloudinary/imgbb were both missing, blocking an IG carousel; user pushed back that both were set in `honk.env`. Root cause: `config.ts`'s platform section has always resolved credentials per named account (`env(key, account)` / `discoverAccounts`, the `ACCOUNT__KEY` prefix scheme), but the media-provider section next to it never did — it only ever checked the bare/default keys, so `PROTOCODE__CLOUDINARY_*`/`PROTOCODE__IMGBB_API_KEY` were real and already usable by `media_upload` (which is correctly account-aware) but invisible to the report. Made the media block account-aware to match the platform section; reused `media/upload.ts`'s own `cloudinaryCreds()` for the `CLOUDINARY_URL`-one-liner fallback instead of re-deriving it in `config.ts`, so the two logic paths can't drift apart again. Verified live against the real `honk.env` — both providers now correctly show `✓ account "protocode"`. 2 new regression tests (201 unit total, +2) + build:check + 51-check smoke (unchanged) + pack:smoke green | ✅ Done |
+| INIT-020 | **Honk did not start in Claude Code** when the repo was opened as a project: `.mcp.json` relied on `CLAUDE_PLUGIN_ROOT`, which exists only for installed plugins. Separate launch configs for project and plugin, no `env` placeholders, and `surfaces.test.mjs` boots every config. | ✅ Done 2026-12-22 |
+| INIT-021 | **Reliable core.** SQLite store with one-time JSON import; queue items claimed atomically; `unknown` and `missed` states; X thread resume; one account per publish; strict dates; fixed redaction; one Graph client with retries and followers/posts/metrics; post history; honest performance report; `analytics_sync`. | ✅ Done 2026-12-22 |
+| INIT-022 | **Windows autostart** without admin rights (`npm run autostart`). Replaces the `schtasks` attempt that ended in Access Denied. | ✅ Done 2026-12-22 |
+| INIT-023 | **Channels.** LinkedIn personal profile (was ALPHA-018) and Threads with topics, carousels, link cards and token renewal. User decision 2026-12-22: invest in these two. | 🟡 Built; needs the user's tokens and one checked live post each |
+| INIT-024 | **Card composer rebuilt**: text sized to fill the card and never cut, JPEG, six new templates, whole carousels in one call, preview without upload, guarded image loading. | ✅ Done 2026-12-22 |
+| INIT-025 | **Honest metrics coverage.** The performance report hid 17 of 46 known posts, dropped 19 of 29 readings when filtered by account, and showed unknown reach as 0; the daily sync never measured anything. Report now states coverage and age; daily sync measures new posts daily, older ones monthly. | ✅ Done 2026-12-22 |
+| INIT-026 | **Planning.** Ideas list, planning overview (free slots, repeats, older posts to rework) and campaigns: sets of posts drafted, reviewed and approved together, with approval tied to exactly what was shown. H2 *Campaigns* and a first version of *Content recycling*, pulled forward because nothing was published after August. | ✅ Done 2026-12-23 |
 
 ## Next Up
 
@@ -138,7 +170,6 @@ Full plans (shape · logic · surface · tests · open decisions) in
 | ALPHA-016 | **Delete / unpublish** a published post | Destructive — confirm scope + which platforms |
 | INBOX-001 | **Comment-keyword → DM file/link** (ManyChat-style automation) | Plan drafted (`INBOX_FEATURE_PLAN.md`); gated on DM-API app-review + comment-ingestion decision |
 | ALPHA-017 | **Mastodon** adapter (new platform — easy AT-style API) | Needs your instance + app token |
-| ALPHA-018 | **LinkedIn** adapter (new platform — strategic, the Taplio space) | Needs creds + API access-tier decision |
 
 **ALPHA-014 alt-text + ALPHA-015 first-comment — fully live-verified.** IG alt-text + first-comment ✅; **FB first-comment ✅ (2026-07-05, INIT-011** — the non-expiring PAGE token carries `pages_manage_engagement`); FB alt-text accepted without error, read-back still unchecked. Scope: X/Bluesky alt-text deferred (text-only adapters). New convention: features document permission scopes (AGENTS.md rule #7 + `.env.example`).
 
@@ -157,7 +188,7 @@ Full plans (shape · logic · surface · tests · open decisions) in
 
 | ID | Item | State at descope |
 |----|------|------------------|
-| BETA-013 | Threads / TikTok / Bluesky live credentials | Tokens never provided; adapters + unit/smoke coverage shipped; Threads analytics metric names verified current against docs (2026-07-06, INIT-012) |
+| BETA-013 | TikTok / Bluesky live credentials (Threads was taken up again by the user on 2026-12-22, see INIT-023) | Tokens never provided; adapters + unit/smoke coverage shipped; Threads analytics metric names verified current against docs (2026-07-06, INIT-012) |
 | BETA-013 | X publish verification | Keys set; API tier credit-blocked (402) — no write possible without paid credits (2026-07-06, INIT-012) |
 | — | **npm publish** (the `honk` name-check → RELEASING.md flow) | No plan to distribute via the npm registry. `package.json` metadata (LICENSE, repository, bugs, homepage) and `RELEASING.md` stay as-is — harmless, not actively maintained toward a publish. `prepublishOnly`/`pack:smoke` keep running since they validate the tarball is installable, independent of whether it's ever pushed to the registry (2026-07-27) |
 
@@ -175,11 +206,11 @@ Full phase tables in `PROJECT_HISTORY.md`.
 
 | Metric | Value |
 |--------|-------|
-| Platforms supported | 6 (X, Instagram, TikTok, Facebook, Threads, Bluesky) |
-| MCP tools | 34 (7 publishing + 1 tiktok-status + 9 content-intelligence + 1 workflow_list + 1 brand_voice + 1 brand_schema + 1 link_tag + 5 queue + 3 observability + 1 account_info + 2 media + 2 assets) |
-| Claude Code skills | 15 (9 publishing: 6 platform + manage-queue + upload-media + content-intelligence · 5 pipeline: idea-input + research-trends + pipeline-orchestrator + output-manager + brand-setup · 1 craft: content-craft) |
-| Tests | 183 unit (`node:test`) + 49-check MCP smoke test |
-| npm package | `honk` v0.3.0-alpha (unpublished) |
+| Platforms supported | 7 (Instagram, Facebook, Threads, LinkedIn, X, TikTok, Bluesky) |
+| MCP tools | 40 (list: `TOOLS.md`) |
+| Claude Code skills | 18 |
+| Tests | 333 unit (`node:test`) + MCP smoke test + packaging test |
+| npm package | `honk` v1.0.0 (registry publish descoped indefinitely — install via git clone) |
 | Dependencies | 2 (`@modelcontextprotocol/sdk`, `sharp`) — unchanged |
 | Agent surfaces | 5 (Claude Code, Claude Desktop, Hermes, OpenClaw/generic, CLI/npm) |
 

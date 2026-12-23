@@ -1,9 +1,9 @@
-import { fetchWithTimeout as fetch } from '../lib/http.js';
+import { commitFetch, fetchWithTimeout as fetch } from '../lib/http.js';
 import { env } from '../lib/env.js';
 const BASE = 'https://open.tiktokapis.com/v2';
 export async function postVideo(videoUrl, caption, privacyLevel = 'SELF_ONLY', account = '') {
     const accessToken = env('TIKTOK_ACCESS_TOKEN', account);
-    const initRes = await fetch(`${BASE}/post/publish/video/init/`, {
+    const initRes = await commitFetch("TikTok post", `${BASE}/post/publish/video/init/`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${accessToken}`,

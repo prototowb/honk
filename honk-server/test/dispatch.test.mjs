@@ -11,6 +11,7 @@ const brand      = await import('../lib/brand.js');
 const queue      = await import('../queue/store.js');
 const { validateWithPolicy } = await import('../lib/policy-gate.js');
 const { publishAudited }     = await import('../lib/dispatch.js');
+const { publishAccount, readAccount } = await import('../lib/resolve-account.js');
 const { read: auditRead }    = await import('../lib/audit.js');
 
 // A brand account whose policy requires "#ad" on sponsored posts (INIT-005).
@@ -61,30 +62,33 @@ test('publishAudited blocks a sponsored post missing its disclosure before publi
   assert.ok(failed.some(e => /Blocked before publish/.test(e.error || '')), 'expected a failed audit entry for the blocked dispatch');
 });
 
-// ── INIT-006: policy falls back to the ACTIVE brand account when no explicit
-//    account is given (closes the INIT-005 boundary: a post queued without
-//    `account:` used to dispatch with the empty `_default` policy — no
-//    enforcement at all). Credentials are untouched: only the policy lookup
-//    follows the active pointer (the INIT-004 media_compose precedent). ────────
+// ── INIT-021: one account for content, policy and credentials ────────────────
+// The policy layer used to fall back to the ACTIVE brand while credentials came
+// from the default account. Now the account is settled before it gets here.
 
-test('validateWithPolicy without an account enforces the ACTIVE account policy', () => {
+test('the policy gate uses exactly the account it is given', () => {
   brand.setActive('acme');
   try {
     const v = validateWithPolicy('bluesky', { text: 'buy now' }, '', { sponsored: true });
-    assert.equal(v.ok, false, 'active-account policy must apply when account is omitted');
-    assert.match(v.errors.join(), /disclosure "#ad"/);
-    // The fallback is surfaced as provenance so previews show whose policy ran.
-    assert.ok((v.notes || []).some(n => /active brand account "acme"/.test(n)), 'expected a provenance note naming the active account');
-  } finally {
-    brand.setActive('');
-  }
+    assert.equal(v.ok, true, "'' means the default account, whatever brand is active");
+  } finally { brand.setActive(''); }
 });
 
-test('validateWithPolicy without an account and no active pointer stays default (no policy)', () => {
-  brand.setActive('');
-  const v = validateWithPolicy('bluesky', { text: 'buy now' }, '', { sponsored: true });
-  assert.equal(v.ok, true, 'no active account -> default (empty) policy, unchanged behavior');
-  assert.ok(!(v.notes || []).some(n => /active brand account/.test(n)), 'no provenance note without a fallback');
+test('account names are case-insensitive for policy, as they are for credentials', () => {
+  const v = validateWithPolicy('bluesky', { text: 'buy now' }, 'ACME', { sponsored: true });
+  assert.equal(v.ok, false, 'a different spelling must not switch the disclosure rule off');
+});
+
+test('publishing without an account is refused while a brand is active', () => {
+  brand.setActive('acme');
+  try {
+    assert.throws(() => publishAccount('bluesky', undefined), /Which account.*acme.*default/s);
+    assert.equal(publishAccount('bluesky', 'default'), '');
+    assert.equal(publishAccount('bluesky', 'Acme'), 'acme');
+    assert.equal(readAccount(undefined), 'acme');
+  } finally { brand.setActive(''); }
+  assert.equal(publishAccount('bluesky', undefined), '');
+  assert.throws(() => publishAccount('bluesky', 'typo'), /Unknown account "typo"/);
 });
 
 test('an explicit account is never overridden by the active pointer', () => {

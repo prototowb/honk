@@ -7,8 +7,8 @@
 // makes DAMs miserable, so it ships with the seed.
 //
 // Design:
-// - Versioned tracking store (INIT-008 contract): assets.json as
-//   { schema_version, items } via readVersioned/writeVersionedAtomic.
+// - Stored as one document in honk.db; every mutation runs inside tx() so two
+//   processes can't overwrite each other's changes (INIT-021).
 // - Dedupe by CONTENT HASH at register time (hash.ts pattern): re-uploading
 //   identical bytes under a new URL extends the existing asset's url list
 //   instead of minting a duplicate. URL is the fallback key when no hash is
@@ -19,14 +19,12 @@
 //   dispatch summary) — never a block; the agent/user decides (cheap, unique
 //   vs the incumbents — Bynder-class gating without the ceremony).
 import { createHash } from 'crypto';
-import { dataFile } from './paths.js';
-import { readVersioned, writeVersionedAtomic } from './jsonstore.js';
-const STORE = () => dataFile('assets.json');
+import { readDoc, tx, writeDoc } from './db.js';
 function load() {
-    return readVersioned(STORE(), []);
+    return readDoc('assets', []);
 }
 function save(items) {
-    writeVersionedAtomic(STORE(), items);
+    writeDoc('assets', items);
 }
 export function hashBuffer(buf) {
     return createHash('sha256').update(buf).digest('hex').slice(0, 16);
@@ -37,6 +35,9 @@ function urlKey(url) {
 // Register (or dedupe onto) an asset. Dedupe key: content hash when given,
 // exact URL otherwise. Returns the asset and whether it was deduped.
 export function register(input) {
+    return tx(() => registerInTx(input));
+}
+function registerInTx(input) {
     if (!input.url)
         throw new Error('asset register needs a url');
     const items = load();
@@ -115,7 +116,13 @@ export function find(ref) {
     const items = load();
     return items.find(a => a.id === ref || a.hash === ref || a.urls.includes(ref)) ?? null;
 }
+export function findAll(urls) {
+    return urls.length ? load().filter(a => urls.some(u => a.urls.includes(u))) : [];
+}
 export function update(ref, changes) {
+    return tx(() => updateInTx(ref, changes));
+}
+function updateInTx(ref, changes) {
     const items = load();
     const a = items.find(x => x.id === ref || x.hash === ref || x.urls.includes(ref));
     if (!a)
@@ -156,6 +163,9 @@ export function extractMediaUrls(content) {
 export function recordUsage(urls, usage) {
     if (!urls.length)
         return 0;
+    return tx(() => recordUsageInTx(urls, usage));
+}
+function recordUsageInTx(urls, usage) {
     const items = load();
     let hits = 0;
     for (const a of items) {

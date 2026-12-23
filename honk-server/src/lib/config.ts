@@ -2,6 +2,9 @@ import { PLATFORM_SPECS } from './specs.js';
 import { env, hasAll, discoverAccounts } from './env.js';
 import * as brand from './brand.js';
 import * as accounts from './accounts.js';
+import { cloudinaryCreds } from '../media/upload.js';
+import { schedulerStatus, schedulerWarning } from './heartbeat.js';
+import { threadsTokenExpiry } from './tokens.js';
 import type { AccountsOverview, AccountRow } from './types.js';
 
 export const MEDIA_PROVIDERS: Record<string, string[]> = {
@@ -15,9 +18,21 @@ interface PlatformStatus {
   accounts: { name: string; configured: boolean; missing: string[] }[];
 }
 
+interface MediaStatus {
+  default: { configured: boolean; missing: string[] };
+  accounts: { name: string; configured: boolean; missing: string[] }[];
+}
+
 interface ConfigReport {
   platforms: Record<string, PlatformStatus>;
-  media: Record<string, { configured: boolean; missing: string[] }>;
+  media: Record<string, MediaStatus>;
+}
+
+// Cloudinary is also satisfiable by the single CLOUDINARY_URL one-liner —
+// delegate to upload.ts's cloudinaryCreds() rather than re-deriving that
+// fallback here, so the two never drift out of sync.
+function mediaConfigured(name: string, account = ''): boolean {
+  return name === 'cloudinary' ? !!cloudinaryCreds(account) : hasAll(MEDIA_PROVIDERS[name], account);
 }
 
 // Reports which platforms and named accounts are configured, by env-var
@@ -46,14 +61,27 @@ export function report(): ConfigReport {
     };
   }
 
-  const media: Record<string, { configured: boolean; missing: string[] }> = {};
+  const media: Record<string, MediaStatus> = {};
   for (const [name, keys] of Object.entries(MEDIA_PROVIDERS)) {
-    // Cloudinary is also satisfiable by the single CLOUDINARY_URL one-liner.
-    if (name === 'cloudinary' && !hasAll(keys) && env('CLOUDINARY_URL')) {
-      media[name] = { configured: true, missing: [] };
-    } else {
-      media[name] = { configured: hasAll(keys), missing: keys.filter(k => !env(k)) };
-    }
+    const accountNames = new Set<string>();
+    const discoverKeys = name === 'cloudinary' ? [...keys, 'CLOUDINARY_URL'] : keys;
+    for (const key of discoverKeys) for (const acct of discoverAccounts(key)) accountNames.add(acct);
+
+    const defaultConfigured = mediaConfigured(name);
+    media[name] = {
+      default: {
+        configured: defaultConfigured,
+        missing:    defaultConfigured ? [] : keys.filter(k => !env(k)),
+      },
+      accounts: [...accountNames].sort().map(acctName => {
+        const configured = mediaConfigured(name, acctName);
+        return {
+          name:     acctName,
+          configured,
+          missing:  configured ? [] : keys.filter(k => !env(k, acctName)),
+        };
+      }),
+    };
   }
 
   return { platforms, media };
@@ -132,7 +160,7 @@ export function formatAccounts(o: AccountsOverview): string {
 }
 
 export function formatReport(r: ConfigReport): string {
-  const lines = ['SPMC configuration:', ''];
+  const lines = ['Honk configuration:', ''];
   let ready = 0;
 
   for (const [, p] of Object.entries(r.platforms)) {
@@ -150,9 +178,22 @@ export function formatReport(r: ConfigReport): string {
 
   lines.push('', 'Media providers:');
   for (const [name, info] of Object.entries(r.media)) {
-    lines.push(`  ${info.configured ? '✓' : '·'} ${name}${info.configured ? '' : ` — missing ${info.missing.join(', ')}`}`);
+    const mark = info.default.configured ? '✓' : '·';
+    lines.push(`  ${mark} ${name}${info.default.configured ? '' : ` — missing ${info.default.missing.join(', ')}`}`);
+    for (const acct of info.accounts) {
+      const m = acct.configured ? '✓' : '·';
+      lines.push(`      ${m} account "${acct.name}"${acct.configured ? '' : ` — missing ${acct.missing.join(', ')}`}`);
+    }
   }
 
-  lines.push('', `${ready}/${Object.keys(r.platforms).length} platforms ready to publish (default account).`);
+  lines.push('', 'Scheduler:');
+  const s = schedulerStatus();
+  lines.push(s.running ? `  ✓ running (last seen ${s.last})` : `  ${schedulerWarning()}`);
+  for (const account of ['', ...discoverAccounts('THREADS_ACCESS_TOKEN')]) {
+    const expires = threadsTokenExpiry(account);
+    if (expires) lines.push(`  Threads token (${account || 'default'}) valid until ${expires.slice(0, 10)}; refreshed automatically while the scheduler runs.`);
+  }
+
+  lines.push('', `${ready}/${Object.keys(r.platforms).length} platforms ready to publish (default account). "Configured" means the keys are present; run account_info to test them.`);
   return lines.join('\n');
 }

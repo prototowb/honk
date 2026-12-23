@@ -47,6 +47,6 @@ test('formatBestTimes renders label, windows, and the baseline note', () => {
   const out = formatBestTimes(bestTimes({ platform: 'facebook' }));
   assert.match(out, /Best times to post on Facebook/);
   assert.match(out, /\[research\]/);
-  assert.match(out, /engagement research/i);
+  assert.match(out, /not this account.s own data/i);
   assert.match(out, /queue_add/);
 });
