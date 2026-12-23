@@ -253,11 +253,14 @@ async function kicker(card, maxWidth = card.inner) {
 }
 // Fits a headline and an optional body into one shared height. The body may
 // take `share` of it; within that it gives way until the headline has clearly
-// larger type. The gap clears the headline's descenders.
-async function pair(head, body, height, space, share) {
+// larger type. The gap clears the headline's descenders. Without a body,
+// `below` is the room under the last baseline; deeper descenders shrink the type.
+async function pair(head, body, height, space, share, below = Infinity) {
     const fit = (slot, maxHeight, max = slot.max) => fitText(slot.text, { ...slot, maxHeight, max });
     if (!body) {
-        const h = await fit(head, height);
+        let h = await fit(head, height);
+        if (h.descent > below)
+            h = await fit(head, height - (h.descent - below));
         return { head: h, body: null, gap: 0, height: h.height };
     }
     let max = body.max;
@@ -331,7 +334,8 @@ const editorial = async (card) => {
     const reserved = eyebrowHeight + (hasBand ? pad : 0);
     // Above the band (or the bottom edge) the headline's descenders need room too.
     const textGap = pad + (compact ? 14 : 24);
-    const { head, body } = await pair(slot(card, 'headline', headline, DISPLAY, 1.06), subtext.text ? slot(card, 'body', subtext, TEXT, 1.4) : null, (subtext.text ? contentBottom : (footTop === null ? floor : footTop - pad) - (hasBand ? textGap - pad : textGap * 0.85)) - y - reserved, textGap, 0.45);
+    const under = hasBand ? textGap : textGap * 0.85;
+    const { head, body } = await pair(slot(card, 'headline', headline, DISPLAY, 1.06), subtext.text ? slot(card, 'body', subtext, TEXT, 1.4) : null, (subtext.text ? contentBottom : (footTop === null ? floor : footTop - pad) - (hasBand ? textGap - pad : under)) - y - reserved, textGap, 0.45, under);
     const bandTop = body ? contentBottom - body.height - pad : footTop !== null ? footTop - pad : card.H;
     if (hasBand) {
         card.rect(0, bandTop, card.W, card.H - bandTop, card.surface.fill);
@@ -339,7 +343,8 @@ const editorial = async (card) => {
             card.put(subtext.field, body, card.M, bandTop + pad, card.inner, bandTone.body, [card.surface]);
         await footer(card, { ground: card.surface, handle: false, bottom: floor });
     }
-    const headTop = (hasBand ? bandTop - textGap : floor - textGap * 0.85) - head.height;
+    // Fonts differ in how deep a g reaches: never past the band or the safe area.
+    const headTop = (hasBand ? bandTop : floor) - Math.max(under, head.descent + 2) - head.height;
     card.put(headline.field, head, card.M, headTop, card.inner, tone.heading, [card.bg, card.ring]);
     if (eyebrow)
         card.put('kicker', eyebrow, card.M, headTop - eyebrowHeight, card.inner, tone.accent, [card.bg, card.ring]);

@@ -3,8 +3,8 @@
 > Rolling handoff, replaced at the end of every session. History: `PROJECT_HISTORY.md`,
 > `CHANGELOG.md`. Current state: `PROJECT_STATUS.md`.
 
-**Session:** 2026-12-22 to 12-23 · **Branch:** `development` holds INIT-020 to 025; INIT-026 is on
-`feature/INIT-026-content-planning` until merged (`git branch --merged` shows it). Nothing is pushed.
+**Session:** 2026-12-22 to 12-23 · **Branch:** `development` holds INIT-020 to 026. On 2026-12-23 the
+user asked to push it and merge it into `main` by pull request (`gh pr list --state all` shows the result).
 
 ## This Session
 
@@ -54,6 +54,8 @@ and approve more than one post at a time. New: `idea`, `plan_overview`, `campaig
   refuses a post known to be public.
 - INIT-026 was tried end to end through the real server on a copy of the real data. The previous code
   still reads and writes a database that INIT-026 has extended. No campaign has gone live yet.
+- The first CI run on Linux found story headlines leaving the safe area in fonts with deep descenders;
+  fixed. Card tests depend on the machine's fonts, so run them on Linux too before merging.
 - `pg ticket create` prints an ID but saves nothing here and converts `PROJECT_STATUS.md` to CRLF.
   Add tickets by hand.
 - **Not verified:** any Threads or LinkedIn call with a real token; any live publish through the
