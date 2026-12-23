@@ -3,8 +3,8 @@
 > Rolling handoff, replaced at the end of every session. History: `PROJECT_HISTORY.md`,
 > `CHANGELOG.md`. Current state: `PROJECT_STATUS.md`.
 
-**Session:** 2026-12-22 · **Branch:** `feature/INIT-025-honest-metrics-coverage` (from `feature/INIT-020-boot-fix`, which is from `development`) ·
-**Committed:** yes; neither branch is pushed or merged. Merging the INIT-025 branch brings in both.
+**Session:** 2026-12-22 to 12-23 · **Branch:** `development` holds INIT-020 to 026. On 2026-12-23 the
+user asked to push it and merge it into `main` by pull request (`gh pr list --state all` shows the result).
 
 ## This Session
 
@@ -12,24 +12,23 @@ The user reported that Honk "performs really badly". Two separate causes were fo
 
 1. **Nobody sees the posts.** Median reach is 1 on both Instagram (5 followers) and Facebook
    (3 followers). That is distribution, not hooks or design, and code alone won't fix it.
-2. **The software lost or doubled work.** It didn't start in Claude Code, no scheduler ran,
-   concurrent saves dropped queue items, one item could be sent twice, live posts were logged as
-   failed, and the performance report counted Honk's own comments.
+2. **The software lost or doubled work.** Fixed in INIT-020 to 025: boot, SQLite core, autostart,
+   Threads and LinkedIn (untested live), card composer, honest performance report.
 
-Shipped: INIT-020 (boot), INIT-021 (SQLite core, safe sending, honest metrics), INIT-022
-(autostart), INIT-023 (Threads and LinkedIn, untested live), INIT-024 (card composer).
-INIT-025 (same day): the performance report now says which posts have no reading, no longer shows
-unknown reach as 0 or drops readings when filtered by account, and the daily sync measures posts.
+INIT-026 answers the next gap: nothing was published after August, and there was no way to plan
+and approve more than one post at a time. New: `idea`, `plan_overview`, `campaign` and the
+`plan-content` skill. Details are in `CHANGELOG.md`, the reasoning in `PROJECT_ARCHITECTURE.md`.
 
-Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHITECTURE.md`.
-
-## User Decisions (2026-12-22)
+## User Decisions
 
 - Channels: **Threads and LinkedIn (personal profile)**. Instagram and Facebook keep working.
   Not Bluesky, not X.
 - No video for now.
 - SQLite through `node:sqlite`; Node 22.13 is the minimum.
 - Autostart through the user's Startup folder, after overdue posts are held for review.
+- 2026-12-23: Facebook posts were publicly visible when the user last checked. Threads and LinkedIn
+  tokens: skipped for now; don't ask again until the user brings it up.
+- 2026-12-23: work in bigger steps, not many small ones.
 
 ## Machine State
 
@@ -37,8 +36,9 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
   scheduler is running on the real `~/.honk`. The old JSON files were imported into `honk.db`;
   originals are unchanged, with a copy in `backup-json-2026-12-22T19-19-43-960Z/`.
 - It runs **from this checkout**. Checking out a branch without this work would break autostart
-  and bring back code that writes the old JSON files. Merge before switching branches.
-
+  and bring back code that writes the old JSON files. Develop in a separate `git worktree`, and
+  merge there or on `development` itself. `git merge` does not accept `-F -`; use `-m`.
+- In a worktree, `npm run build` writes that folder's path into `agent/mcp-config.json`. Revert it.
 - The scheduler running now (started 2026-12-22 19:19 UTC) and open MCP sessions still use the code
   from before INIT-025. The new daily sync and report start after the next sign-in or restart.
 
@@ -52,6 +52,10 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
   never gets metrics; the daily sync retries it once a month.
 - Whether Facebook posts are public could not be checked from here: Facebook's embed page also
   refuses a post known to be public.
+- INIT-026 was tried end to end through the real server on a copy of the real data. The previous code
+  still reads and writes a database that INIT-026 has extended. No campaign has gone live yet.
+- The first CI run on Linux found story headlines leaving the safe area in fonts with deep descenders;
+  fixed. Card tests depend on the machine's fonts, so run them on Linux too before merging.
 - `pg ticket create` prints an ID but saves nothing here and converts `PROJECT_STATUS.md` to CRLF.
   Add tickets by hand.
 - **Not verified:** any Threads or LinkedIn call with a real token; any live publish through the
@@ -60,11 +64,13 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
 
 ## NEXT
 
-1. User checks: Meta app in Live mode? Does a Facebook post open while logged out? Instagram
-   Settings → Account Status: eligible for recommendations?
-2. User creates Threads and LinkedIn tokens (steps in `.env.example`), then one approved live
-   post on each. After that, remove `LIVE_UNVERIFIED` from those tools and close INIT-023.
-3. BETA-011 dashboard stays a stop-line. INDIV-007 stays data-gated: reach is too low to learn from.
+1. First real campaign for `protocode` on Instagram and Facebook with the `plan-content` skill. It
+   needs the user's own ideas first. It is also the first live publish through the new code, so check
+   the first post on each platform, and one real image upload.
+2. INIT-023 (Threads, LinkedIn) stays parked until the user provides tokens (steps in `.env.example`).
+   After one approved live post on each, remove `LIVE_UNVERIFIED` from those tools.
+3. Still open for the user: Instagram Settings → Account Status, eligible for recommendations?
+4. BETA-011 dashboard stays a stop-line. INDIV-007 stays data-gated: reach is too low to learn from.
 
 ## Conventions In Force
 
@@ -82,5 +88,5 @@ Details are in `CHANGELOG.md` → *Unreleased*, the reasoning in `PROJECT_ARCHIT
   `.env.example` and `honk-server/env.example`. Test live through `run.js`, not `index.js`.
 - **Always confirm post content with the user before publishing.**
 - **Gates:** `npm test`, `test:smoke`, `pack:smoke` (honk-server) and `build:check` (root).
-- **Git:** branch from `development`, merge `--no-ff`, `main` through PRs only. Next free ticket: INIT-026.
+- **Git:** branch from `development`, merge `--no-ff`, `main` through PRs only. Next free ticket: INIT-027.
 - Releasing: `RELEASING.md`. Descoped items live only in `PROJECT_STATUS.md`.

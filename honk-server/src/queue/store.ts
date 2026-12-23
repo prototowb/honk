@@ -20,10 +20,11 @@ function uid(): string {
   return `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function add(platform: string, content: Record<string, unknown>, scheduledAt: string | null = null, account = '', status: QueueStatus = 'pending', sponsored = false): QueueItem {
+export function add(platform: string, content: Record<string, unknown>, scheduledAt: string | null = null, account = '', status: QueueStatus = 'pending', sponsored = false,
+  { campaign = null, recycled_from = null, idea_id = null }: { campaign?: string | null; recycled_from?: string | null; idea_id?: string | null } = {}): QueueItem {
   const id = uid();
-  run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-    id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString());
+  run('INSERT INTO queue(id, platform, account, content, sponsored, status, scheduled_at, created_at, campaign, recycled_from, idea_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, platform, account, JSON.stringify(content), sponsored ? 1 : 0, status, scheduledAt, new Date().toISOString(), campaign, recycled_from, idea_id);
   return get(id);
 }
 
@@ -43,6 +44,10 @@ export function remove(id: string): QueueItem {
     const item = get(id);
     if (item.status === 'dispatched') throw new Error(`${id} is being published right now and can't be removed.`);
     run('DELETE FROM queue WHERE id = ?', id);
+    // The idea was not told after all, so it is available again. An unknown item
+    // may be live, so its idea stays used.
+    if (item.idea_id && !['published', 'unknown'].includes(item.status))
+      run(`UPDATE ideas SET status = 'open', campaign = NULL WHERE id = ? AND status = 'used' AND NOT EXISTS (SELECT 1 FROM queue WHERE idea_id = ideas.id)`, item.idea_id);
     return item;
   });
 }
@@ -73,7 +78,12 @@ export function edit(id: string, changes: QueueEdit): QueueItem {
     for (const [k, v] of Object.entries(changes.content ?? {})) {
       if (v === null) delete content[k]; else content[k] = v;
     }
-    const status = changes.status ?? item.status;
+    // Campaign items are approved together, as shown (lib/campaigns.ts). A change
+    // to an approved one makes it a draft again.
+    if (item.campaign && changes.status === 'pending')
+      throw new Error(`${id} belongs to campaign "${item.campaign}". Approve it with campaign(action:"approve"), or send just this one with queue_dispatch.`);
+    const changed = (['content', 'scheduled_at', 'account', 'sponsored'] as const).some(k => changes[k] !== undefined);
+    const status = changes.status ?? (item.campaign && item.status === 'pending' && changed ? 'draft' : item.status);
     run(`UPDATE queue SET content = ?, scheduled_at = ?, account = ?, sponsored = ?, status = ?,
            error = CASE WHEN ? THEN NULL ELSE error END,
            published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, dispatched_at) ELSE published_at END

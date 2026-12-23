@@ -64,6 +64,7 @@ export function db() {
         // processes open a new store at the same moment.
         handle.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
         migrate(handle, dirname(path));
+        extend(handle);
     }
     catch (e) {
         handle.close();
@@ -127,6 +128,27 @@ export function getMeta(key) {
 }
 export function setMeta(key, value) {
     run('INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+}
+// Additions that older code can ignore: nullable columns and new tables. They do
+// not raise SCHEMA_VERSION, because a scheduler still running the previous code,
+// or a rollback to it, must keep working on the same file (INIT-026).
+const NEW_COLUMNS = ['campaign', 'recycled_from', 'idea_id'];
+function extend(d) {
+    const missing = () => {
+        const have = d.prepare('PRAGMA table_info(queue)').all().map(c => c.name);
+        return NEW_COLUMNS.filter(c => !have.includes(c));
+    };
+    const hasIdeas = () => !!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ideas'").get();
+    if (!missing().length && hasIdeas())
+        return;
+    runTx(d, () => {
+        for (const c of missing())
+            d.exec(`ALTER TABLE queue ADD COLUMN ${c} TEXT`);
+        d.exec(`CREATE TABLE IF NOT EXISTS ideas (
+      id TEXT PRIMARY KEY, account TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, source TEXT,
+      status TEXT NOT NULL DEFAULT 'open', campaign TEXT, created_at TEXT NOT NULL
+    ) STRICT`);
+    });
 }
 // ── Schema + one-time import of the pre-SQLite JSON stores ───────────────────
 const LEGACY_FILES = ['queue.json', 'analytics.json', 'followups.json', 'assets.json', 'accounts.json', 'brand-active.json', 'ratelimit.json'];

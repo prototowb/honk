@@ -51,6 +51,13 @@ Content by platform:
 itself. Promote it with `queue_update(id, updates: { status: "pending",
 scheduled_at: "..." })`, or send it now with `queue_dispatch(id)`.
 
+### Several posts at once
+
+Use `campaign` (see the `plan-content` skill): it saves a set of drafts together, shows them
+in full, and approves them in one step. A campaign post can't be promoted with
+`queue_update(status: "pending")`, and editing an approved one makes it a draft again.
+`queue_list(campaign: "name")` lists a campaign.
+
 ### Viewing
 
 ```

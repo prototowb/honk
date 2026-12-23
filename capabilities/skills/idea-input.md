@@ -8,6 +8,9 @@ metadata:
 
 # Idea Input
 
+For several posts at once, use `plan-content`. To keep an idea for later, save it with
+`idea(action: "add")`; saved ideas are a good source for the angle here.
+
 Turn a raw idea into a structured **brief** the pipeline can run on. The brief is
 the *per-run* layer; the *persistent* layer (voice, audience, default hashtags,
 banned words) already lives in the brand kit — read it with
@@ -35,7 +38,7 @@ brief, or do you have it?") costs nothing and produces a sharper post.
 
 **Lead with the workflow library:** call `{{tool:workflow_list}}` and offer its
 entries as the pick-list ("this looks like a *weekly-insight* / *product-update* /
-*engagement-spark* run — pick one, or free-form?"). A picked entry pre-answers
+*engagement-spark* / *content-week* run — pick one, or free-form?"). A picked entry pre-answers
 goal/platforms/format, so guided intake shrinks to the entry's required inputs
 (each delegable with "you pick"). Set `workflow` on the brief; "none" = free-form.
 

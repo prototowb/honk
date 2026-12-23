@@ -40,8 +40,8 @@ export const WORKFLOWS: WorkflowEntry[] = [
     name: 'product-update',
     description: 'Announce a release, feature, or change — concrete what-changed and why-it-matters, linked to the source of truth (changelog, release notes).',
     required_inputs: ['angle', 'references'],
-    defaults: { goal: 'launch', platforms: ['x', 'bluesky'] },
-    suggested_formats: { x: 'thread', bluesky: 'single post' },
+    defaults: { goal: 'launch', platforms: ['linkedin', 'threads'] },
+    suggested_formats: { linkedin: 'text post with link card', threads: 'text post with link card' },
     activates: ['content-craft', 'link_tag (UTM)', 'duplicate_check'],
   },
   {
@@ -51,6 +51,14 @@ export const WORKFLOWS: WorkflowEntry[] = [
     defaults: { goal: 'engagement', platforms: ['threads', 'facebook'] },
     suggested_formats: { threads: 'single text post', facebook: 'text post (no link)' },
     activates: ['content-craft', 'brand_voice (audience segments)', 'best_time'],
+  },
+  {
+    name: 'content-week',
+    description: 'Plan one or two weeks in one sitting: collect the user\'s own ideas, draft every post, review them together, approve once.',
+    required_inputs: [],
+    defaults: { goal: 'thought-leadership', platforms: ['decide-for-me'] },
+    suggested_formats: { 'each platform': 'up to 3 posts a week, mixed formats' },
+    activates: ['plan-content', 'idea', 'plan_overview', 'campaign', 'content-craft'],
   },
 ];
 
@@ -78,7 +86,7 @@ export function formatWorkflow(w: WorkflowEntry): string {
 
 export function formatWorkflows(entries: WorkflowEntry[]): string {
   return [
-    `Workflow library — ${entries.length} entries. Pick one to start a run (guided: collect its required inputs via brief_schema; un-guided: apply its defaults and say what you chose). Authority (supervised vs autonomous) comes from the brand policy's auto_publish at call time, never from the entry.`,
+    `Workflow library — ${entries.length} entries. Pick one to start a run (guided: collect its required inputs via brief_schema; un-guided: apply its defaults and say what you chose). Authority (supervised vs autonomous) comes from the brand policy's auto_publish at call time, never from the entry. Use only connected platforms (config_doctor); swap a default that isn't connected.`,
     '',
     ...entries.map(formatWorkflow),
   ].join('\n');

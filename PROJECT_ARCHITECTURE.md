@@ -27,6 +27,7 @@ honk-server/              ← stdio MCP server (Node.js ESM)
 │   ├── db.js             ← SQLite store (honk.db), transactions, one-time JSON import
 │   ├── resolve-account.js ← the one answer to "which account is this?"
 │   ├── posts.js / sync.js ← what was published; followers + posts + metrics from the platforms
+│   ├── plan.js / ideas.js / campaigns.js ← planning: free slots, ideas, sets of posts approved together
 │   ├── graph.js / errors.js / tokens.js ← Graph client, unknown/partial outcomes, token renewal
 │   ├── audit.js          ← append-only JSONL publish trail
 │   ├── ratelimit.js      ← observed-429 tally (heuristic)
@@ -87,6 +88,12 @@ There is no un-publish, so sending is built around that:
 
 ### One account per publish (INIT-021)
 Content, policy and credentials always come from the same account (`lib/resolve-account.ts`). Reading tools default to the active brand; publishing without `account` is refused while a non-default brand is active. Earlier, policy came from the active brand and credentials from the default account.
+
+### Approval covers exactly what was shown (INIT-026)
+A campaign (`lib/campaigns.ts`) is a set of queue items with the same `campaign` name, always created as drafts. `show` prints every post and a review code, a hash of the drafts' text, media, account and time. `approve` recomputes it in the same transaction and refuses on any difference, on any post that can't be sent, and on unconnected platforms. `queue.edit()` turns an approved campaign item back into a draft when it changes. The code proves that nothing changed since `show`; that the user has seen it is still the agent's duty.
+
+### Database additions without a version bump (INIT-026)
+Nullable columns and new tables are added by `extend()` in `lib/db.ts` and don't raise `SCHEMA_VERSION`, because older code ignores them. The scheduler and other open sessions often still run the previous code on the same file, and a rollback must work. Raise the version only for changes old code can't live with; `migrate()` has no upgrade step yet.
 
 ### No conclusions from noise (INIT-021, INIT-025)
 `analytics_performance` scores an explicit list of interactions, never counts our own comments, and withholds template comparisons below 4 posts per template and a median reach of 100. Below that reach it says that the problem is distribution. Unknown is never shown as zero: unreported reach stays `null`, and the report counts known posts (`posts`) that have no reading. The daily sync decides what to measure by the age of the last reading, not by its content, so a post whose reach is never reported isn't fetched every day.

@@ -151,7 +151,8 @@ test('explicit line breaks survive and shorter copy never gets smaller type', as
 
 test('soft hyphens allow a break and stay invisible otherwise', async () => {
   const shown = async headline => block(await inspect('cover', { headline }), 'headline').lines.join('|');
-  assert.equal(await shown('Soft\u00ADware'), 'Software');
+  // Short enough to reach full size in any font; a longer word may break to gain size.
+  assert.equal(await shown('Mit\u00ADte'), 'Mitte');
   assert.match(await shown('Rindfleisch\u00ADetikettierungs\u00ADüberwachungs\u00ADaufgaben'), /-\|/);
 });
 

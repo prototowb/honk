@@ -298,6 +298,19 @@ const text = (r) => r.content.map(c => c.text).join('\n');
   if (id) await client.callTool({ name: 'queue_remove', arguments: { id } });
 }
 
+// planning: ideas → overview → campaign, through the real server (INIT-026).
+{
+  const call = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { err: !!r.isError, t: text(r) }; };
+  const idea = await call('idea', { action: 'add', text: 'Our scheduler lost 145 writes' });
+  const idea_id = (idea.t.match(/\[(i_\w+)\]/) || [])[1];
+  check('idea is saved and appears in plan_overview', !!idea_id && (await call('plan_overview', {})).t.includes(idea_id));
+  const made = await call('campaign', { action: 'create', name: 'Smoke Week', account: 'default', items: [{ platform: 'bluesky', content: { text: 'We lost 145 writes. Here is why.' }, idea_id }] });
+  check('campaign create saves drafts and shows them in full', !made.err && /Saved 1 draft/.test(made.t) && /Here is why/.test(made.t));
+  check('campaign approve refuses a made-up review code', (await call('campaign', { action: 'approve', name: 'smoke-week', review: 'nope' })).err);
+  check('queue_list filters by campaign', /bluesky/.test((await call('queue_list', { campaign: 'Smoke Week' })).t));
+  check('campaign discard removes the drafts', /Deleted 1/.test((await call('campaign', { action: 'discard', name: 'smoke-week' })).t));
+}
+
 // asset registry — credential-free surface (INIT-013).
 {
   const r = await client.callTool({ name: 'asset_list', arguments: {} });

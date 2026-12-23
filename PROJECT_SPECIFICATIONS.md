@@ -141,10 +141,10 @@ GitHub Release published 2026-07-29 (this project's first real git tag). H1 is o
   dimensions, usage per post, rights/expiry with deterministic dispatch warn);
   `asset_list`/`asset_update`; kit logo/icon registered. Remaining H2 depth: bulk import,
   provider-side deletion, approved-for-channel gating
-- **Campaigns:** brief → cross-channel bundle (`campaign_id` on queue items, grouped
-  dispatch/reporting)
-- **Content recycling:** evergreen re-queue suggestions from the audit log + analytics
-  (duplicate_check-aware, opt-in)
+- **Campaigns — ✅ shipped early (INIT-026):** sets of posts planned, reviewed and approved
+  together, with results per campaign
+- **Content recycling — ✅ first version (INIT-026):** `plan_overview` offers older posts to
+  rewrite, by age. Ranking by results waits until reach is high enough to mean something
 - **Remote MCP milestone:** hosted Streamable-HTTP MCP + bearer auth — unlocks claude.ai
   web + always-on scheduling (transport change, same codebase)
 - INBOX-001 Phase 0 (public comment replies; DM phase gated on Meta App Review)
@@ -158,7 +158,7 @@ GitHub Release published 2026-07-29 (this project's first real git tag). H1 is o
 
 ## Feature Inventory (by pillar)
 
-**Existing (37 tools · 17 skills · 11 templates)** — Publish: 8 publish (LinkedIn added in
+**Existing (40 tools · 18 skills · 11 templates)** — Publish: 8 publish (LinkedIn added in
 INIT-023) + tiktok-status, 5
 queue (drafts, sponsored persistence), scheduler + dispatch chokepoint (audit, policy gate,
 follow-up scheduling), content_validate/adapt/**check** (aggregated pre-publish report +
@@ -168,7 +168,7 @@ platform/audience resolution), brand_schema + guided brand-setup, policy block, 
 media_compose/media_upload, account_info (seed_brand_kit), **account registry** (INIT-014) +
 **asset registry / DAM seed** (`asset_list`/`asset_update`, INIT-013). Intelligence:
 analytics_sync (followers, recent posts, metrics; INIT-021), analytics_fetch/report + auto-follow-ups, **analytics_performance** (template↔post
-performance rollup, INIT-016), rate_limits, audit_log, config_doctor. Delegation: 17 skills
+performance rollup, INIT-016), rate_limits, audit_log, config_doctor. Planning: plan_overview, idea, campaign (INIT-026). Delegation: 18 skills
 incl. content-craft (+image-text coherence, INIT-017), **swipe-file** (technique research,
 INIT-017), pipeline-orchestrator, guided mode + brief_schema + `workflow_list`
 (workflow library v1, INIT-008).
