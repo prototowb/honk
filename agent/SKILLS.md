@@ -149,6 +149,23 @@ to compare posts, tell the user that; don't name a "best" post or template anywa
 
 ---
 
+## Planning
+
+| Trigger phrase | Tool | Key inputs |
+|---------------|------|------------|
+| "plan my week", "what should I post", "fill my calendar" | `plan_overview` | `days?`, `per_week?`, `account?` |
+| "remember this for a post", or the user mentions something worth telling | `idea` | `action: "add"`, `text`, `source?` |
+| "save these posts as a plan" | `campaign` | `action: "create"`, `name`, `items`, `account` |
+| "looks good, schedule them" | `campaign` | `action: "approve"`, `name`, `review` (from `show`) |
+| "stop everything" | `campaign` | `action: "hold"`, `name` |
+| "move it all by a week" | `campaign` | `action: "shift"`, `name`, `days` |
+
+Campaign posts are always saved as drafts. Before `approve`, show the user every post in full. The
+review code stands for exactly what `show` printed; when it stops matching, show the posts again
+instead of fetching a new code. Ask for the user's own experience before drafting, and never invent it.
+
+---
+
 ## Queue Management
 
 | Trigger phrase | Tool | Key inputs |
@@ -177,7 +194,7 @@ Scheduled items go out only while the scheduler is running. Pass on the warning 
 Trigger: "post everywhere", "cross-post this", "publish to all platforms"
 
 1. `content_adapt(text, platforms)` to get a per-platform draft fitted to each limit (auto X thread-split, Bluesky truncation). Rewrite tone/hashtags per channel.
-2. `queue_add` for each platform with same `scheduled_at` (or immediate). Each is content-validated on add.
+2. Several posts or a scheduled set: save them with `campaign(action: "create")` and approve them together (see *Planning*). For one post now: `queue_add` for each platform.
 3. Confirm all queue items with user before dispatching. Optionally `queue_dispatch(id, dry_run: true)` to preview each.
 4. `queue_dispatch` each in order: x → instagram → tiktok → facebook → threads → linkedin → bluesky
 5. Report results per platform (see CONTEXT.md for what each platform returns). `audit_log` is the durable record.

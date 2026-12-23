@@ -10,6 +10,9 @@ metadata:
 
 # Idea Input
 
+For several posts at once, use `plan-content`. To keep an idea for later, save it with
+`idea(action: "add")`; saved ideas are a good source for the angle here.
+
 Turn a raw idea into a structured **brief** the pipeline can run on. The brief is
 the *per-run* layer; the *persistent* layer (voice, audience, default hashtags,
 banned words) already lives in the brand kit — read it with

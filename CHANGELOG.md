@@ -10,6 +10,20 @@ fixes, major = breaking changes). The version lives once in
 
 ## [Unreleased]
 
+### Added — planning (INIT-026, tools 37→40, skills 17→18)
+- **`campaign`:** save a set of posts as drafts in one step, read them all in full, approve them
+  once. The approval counts only for the exact texts and times shown. `hold` stops what has
+  not been sent, `shift` moves it by days and keeps the time of day across clock changes.
+- **`plan_overview`:** what is coming up or stuck, free slots on connected platforms, open
+  ideas, what was said recently, and older posts that could be told again.
+- **`idea`:** keep things worth posting about until a plan needs them.
+- **Repeat warnings** compare wording with the real post history, not just identical text.
+- **`plan-content` skill** and `content-week` workflow. `analytics_report(post_id)` also shows
+  the post's text; `queue_list` filters by campaign.
+
+### Changed — workflows
+- `product-update` suggests LinkedIn and Threads instead of X and Bluesky.
+
 ### Changed — behaviour you will notice
 - **Node 22.13 or newer is required** (INIT-021). State moves from JSON files to
   `~/.honk/honk.db` (built-in SQLite). The first start imports the old files once,

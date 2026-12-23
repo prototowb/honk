@@ -122,6 +122,14 @@ test('ideas are used up by a campaign, and overview ties it together', () => {
   assert.match(o, /facebook \| draft \|.*campaign w/);
 });
 
+test('two wordings of one story sent together count once; two stories sent together do not', () => {
+  const at = '2026-09-01T10:00:00Z';
+  posts.upsert({ platform: 'instagram', post_id: 'a1', source: 'sync', published_at: at, content: { caption: 'Cloudflare draws a line for crawlers: split training bots from search bots before September or get blocked everywhere' } });
+  posts.upsert({ platform: 'facebook', post_id: 'a2', source: 'sync', published_at: at, content: { message: 'So Cloudflare told companies to split their crawlers or get blocked. Starting September this affects every publisher' } });
+  posts.upsert({ platform: 'facebook', post_id: 'b1', source: 'sync', published_at: at, content: { message: 'Our test suite was green while production was burning, because every single mock agreed with us' } });
+  assert.deepEqual(plan.stories(posts.list()).map(s => s.posts.length).sort(), [1, 2]);
+});
+
 test('a database from the previous version gains the new fields, and keeps its version', () => {
   const old = queue.add('facebook', { message: 'before' });
   run('ALTER TABLE queue DROP COLUMN campaign'); run('ALTER TABLE queue DROP COLUMN recycled_from'); run('DROP TABLE ideas');

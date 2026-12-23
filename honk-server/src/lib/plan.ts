@@ -99,7 +99,13 @@ export function stories(list: PostRecord[]): Story[] {
   for (const p of [...list].sort((a, b) => a.published_at.localeCompare(b.published_at))) {
     const text = textOf(p.content);
     if (!text.trim()) continue;
-    const s = out.find(o => new Date(p.published_at).getTime() - new Date(o.first).getTime() < 3 * DAY && similarity(o.text, text) >= 0.35);
+    // Versions for two platforms go out together but are worded differently. In the
+    // real history those pairs score 0.20 and up, unrelated posts 0.08 at most.
+    const s = out.find(o => {
+      const gap = new Date(p.published_at).getTime() - new Date(o.first).getTime();
+      const pair = gap < 2 * HOUR && !o.posts.some(q => q.platform === p.platform);
+      return gap < 3 * DAY && similarity(o.text, text) >= (pair ? 0.15 : 0.35);
+    });
     if (s) s.posts.push(p); else out.push({ posts: [p], text, first: p.published_at });
   }
   return out;

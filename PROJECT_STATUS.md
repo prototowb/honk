@@ -148,6 +148,7 @@ see `SESSION_HANDOFF.md` → NEXT.
 | INIT-023 | **Channels.** LinkedIn personal profile (was ALPHA-018) and Threads with topics, carousels, link cards and token renewal. User decision 2026-12-22: invest in these two. | 🟡 Built; needs the user's tokens and one checked live post each |
 | INIT-024 | **Card composer rebuilt**: text sized to fill the card and never cut, JPEG, six new templates, whole carousels in one call, preview without upload, guarded image loading. | ✅ Done 2026-12-22 |
 | INIT-025 | **Honest metrics coverage.** The performance report hid 17 of 46 known posts, dropped 19 of 29 readings when filtered by account, and showed unknown reach as 0; the daily sync never measured anything. Report now states coverage and age; daily sync measures new posts daily, older ones monthly. | ✅ Done 2026-12-22 |
+| INIT-026 | **Planning.** Ideas list, planning overview (free slots, repeats, older posts to rework) and campaigns: sets of posts drafted, reviewed and approved together, with approval tied to exactly what was shown. H2 *Campaigns* and a first version of *Content recycling*, pulled forward because nothing was published after August. | ✅ Done 2026-12-23 |
 
 ## Next Up
 
@@ -206,9 +207,9 @@ Full phase tables in `PROJECT_HISTORY.md`.
 | Metric | Value |
 |--------|-------|
 | Platforms supported | 7 (Instagram, Facebook, Threads, LinkedIn, X, TikTok, Bluesky) |
-| MCP tools | 37 (list: `TOOLS.md`) |
-| Claude Code skills | 17 |
-| Tests | 320 unit (`node:test`) + MCP smoke test + packaging test |
+| MCP tools | 40 (list: `TOOLS.md`) |
+| Claude Code skills | 18 |
+| Tests | 331 unit (`node:test`) + MCP smoke test + packaging test |
 | npm package | `honk` v1.0.0 (registry publish descoped indefinitely — install via git clone) |
 | Dependencies | 2 (`@modelcontextprotocol/sdk`, `sharp`) — unchanged |
 | Agent surfaces | 5 (Claude Code, Claude Desktop, Hermes, OpenClaw/generic, CLI/npm) |

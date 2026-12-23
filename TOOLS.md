@@ -4,7 +4,7 @@
 
 # Honk Tool Reference
 
-**37 tools** · generated from `honk-server/lib/tools.js` + `lib/specs.js` · server v1.0.0
+**40 tools** · generated from `honk-server/lib/tools.js` + `lib/specs.js` · server v1.0.0
 
 ## Publishing & status
 
@@ -51,13 +51,21 @@
 | `analytics_report` | — | `platform` (string), `post_id` (string), `limit` (number) | — | Read stored engagement snapshots, most recent first. Filter by platform or post_id. |
 | `analytics_performance` | — | `platform` (string), `account` (string), `limit` (number) | — | How posts are doing: follower counts, reach per platform, each post with reach and interactions, and a template comparison only when there is enough data to support one. If it says reach is too low to compare, tell the user that instead of guessing which post or design works better. Reads stored data; run analytics_sync first for current numbers. |
 
+## Planning
+
+| Tool | Required | Optional | Platform limit | Description |
+|------|----------|----------|----------------|-------------|
+| `plan_overview` | — | `days` (number), `per_week` (number), `account` (string) | — | Everything needed before planning posts, in one read-only call: what is coming up, what is stuck, free time slots on connected platforms, open ideas, what was said recently, and older posts that could be told again. Start here for "plan my week" or "what should I post". |
+| `idea` | — | `action` (string), `text` (string), `source` (string), `id` (string), `status` (string), `account` (string) | — | The user's list of things worth posting about: what they built, broke, learned or disagree with. Save one whenever they mention something like that, in their own words, even mid-conversation about something else. Planning draws on this list. |
+| `campaign` | `action` (string) | `name` (string), `items` (array), `review` (string), `ids` (array), `days` (number), `account` (string) | — | Plan, review and approve a set of posts together. create/add: save posts as drafts, all or nothing; a post without a time gets a free slot. show: every post in full with its problems, results once published, and a review code. approve: schedule the drafts exactly as shown; needs that review code, and only after the user has seen every post and agreed. hold: turn approved posts back into drafts (the stop button). shift: move unsent posts by whole days, which needs approval again. discard: delete the drafts. list: all campaigns. |
+
 ## Queue
 
 | Tool | Required | Optional | Platform limit | Description |
 |------|----------|----------|----------------|-------------|
 | `queue_add` | `platform` (string), `content` (object) | `scheduled_at` (string), `account` (string), `sponsored` (boolean), `draft` (boolean) | — | Add a post to the content queue, optionally scheduled with scheduled_at (a full ISO 8601 date and time with an explicit offset; past or partial dates are refused). A post that breaks a platform rule or the brand policy is refused unless saved with draft:true, and is checked again when it is sent. Scheduled posts go out only while the Honk scheduler is running; the reply warns if it is not. |
-| `queue_list` | — | `id` (string), `status` (string), `platform` (string) | — | List queued posts, or show one in full with id. "missed" = its time passed while no scheduler was running, held for the user to decide. "unknown" = it was sent but the result was lost, so it may be live. |
-| `queue_update` | `id` (string), `updates` (object) | — | — | Edit a queue item that has not been published. Content fields are merged (null removes one). |
+| `queue_list` | — | `id` (string), `status` (string), `platform` (string), `campaign` (string) | — | List queued posts, or show one in full with id. "missed" = its time passed while no scheduler was running, held for the user to decide. "unknown" = it was sent but the result was lost, so it may be live. |
+| `queue_update` | `id` (string), `updates` (object) | — | — | Edit a queue item that has not been published. Content fields are merged (null removes one). Editing an approved campaign post makes it a draft again. |
 | `queue_remove` | `id` (string) | — | — | Remove a post from the queue. |
 | `queue_dispatch` | `id` (string) | `force` (boolean), `dry_run` (boolean) | — | Publish a queued post now, regardless of its scheduled_at time. An item is sent at most once: published or in-progress items are refused, and an interrupted X thread continues where it stopped. |
 

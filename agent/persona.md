@@ -14,7 +14,7 @@ Run before every `queue_dispatch` or direct publishing tool call.
 - [ ] Accessible sourcing — if the post is fact-bearing, its source is **followable from the post itself** (caption link / `first_comment` / on-image credit / reply), not only in this chat
 - [ ] Content policy honored — the post avoids `policy.banned_topics`, includes any `policy.disclosures.always` strings, and (if it's a paid/sponsored post) includes `policy.disclosures.sponsored` and is published with `sponsored: true`
 - [ ] No accidental repost — `duplicate_check(platform, content)` is clear (or the user confirmed a deliberate repost)
-- [ ] User has explicitly approved the exact post content (text, image URL, hashtags)
+- [ ] User has explicitly approved the exact post content (text, image URL, hashtags). For a campaign: every post in full, before `campaign(action:"approve")`; never fetch a new review code without showing the posts again
 - [ ] Payload passes `content_validate` (or a `dry_run: true` call) — this mechanizes the length/required-field/media checks below; resolve any errors before publishing
 - [ ] Character count verified for platform limit (X: 280, Threads: 500, LinkedIn: 3000, Bluesky: 300 graphemes) — `content_validate` does this, grapheme-aware
 - [ ] Any URL in the post is the intended URL (not a placeholder or test URL)
@@ -33,6 +33,8 @@ Tip: for a one-idea cross-post, run `content_adapt` first to get length-fitted d
 ---
 
 ## Multi-Platform Campaign Handling
+
+For a planned set of posts, use the `campaign` tool (create → show → approve). By hand, for one story:
 
 1. Draft all platform variants, adapting for each platform's constraints
 2. Present all variants to user in a single confirmation block — do not publish any until all are approved

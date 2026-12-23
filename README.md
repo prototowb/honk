@@ -24,7 +24,7 @@ Copy `.env.example` to that path and fill in your keys. This file survives reins
 
 The project ships as a Claude Code plugin. When active, Claude Code:
 - Loads the MCP server automatically via `.mcp.json`
-- Discovers and activates the 17 skills in `skills/`
+- Discovers and activates the 18 skills in `skills/`
 
 **Setup:**
 
@@ -56,6 +56,7 @@ Installed as a plugin, `.claude-plugin/plugin.json` declares the server using `$
 
 | Skill | Trigger examples |
 |-------|-----------------|
+| `plan-content` | "plan my week", "what should I post", "remember this for a post" |
 | `idea-input` | "I have a content idea", "submit a new idea" |
 | `research-trends` | "what's trending", "research topics for content" |
 | `pipeline-orchestrator` | "run the content pipeline", "generate concepts from this brief" |
@@ -91,7 +92,14 @@ Honk is three layers of one plugin: the **publishing engine** (the `honk` MCP to
 
 **Path B — trend research (automated):** swap the first step for `/research-trends`, which surveys Google Trends, Reddit, news, and social hashtags, selects a promising angle, and emits a pipeline-ready brief — then continues through the same orchestrator → visuals → queue path.
 
-**Scheduling:** both paths are schedulable — run trend research daily for a timely queue, mix in manual ideas for specific angles, and let the Honk scheduler auto-dispatch queued items when their `scheduled_at` arrives. All paths feed the same queue.
+**Path C — plan a week or two at once:** `/plan-content`
+
+1. `plan_overview` shows what is coming up, free time slots, your open ideas, what was said recently and older posts worth telling again.
+2. You add what only you know (`idea`): what you built, broke, learned or disagree with. Ideas can be saved at any time.
+3. The agent drafts the posts and saves them together as a `campaign`. Nothing is sent yet.
+4. You read every post in full and approve once. The approval counts only for exactly those texts and times; editing a post later makes it a draft again. `hold` stops everything that has not been sent, `shift` moves it by days.
+
+**Scheduling:** paths A and B are schedulable — run trend research daily for a timely queue, mix in manual ideas for specific angles, and let the Honk scheduler auto-dispatch queued items when their `scheduled_at` arrives. All paths feed the same queue.
 
 ---
 
@@ -259,7 +267,7 @@ The scheduler logs to `~/.claude/honk-scheduler.log` (that directory must exist)
 ## MCP Tools
 
 <!-- gen:tools:start -->
-_37 tools — generated from `lib/tools.js` + `lib/specs.js`. Do not edit between these markers; run `npm run build`._
+_40 tools — generated from `lib/tools.js` + `lib/specs.js`. Do not edit between these markers; run `npm run build`._
 
 ### Publishing & status
 
@@ -306,13 +314,21 @@ _37 tools — generated from `lib/tools.js` + `lib/specs.js`. Do not edit betwee
 | `analytics_report` | — | `platform` (string), `post_id` (string), `limit` (number) | — | Read stored engagement snapshots, most recent first. Filter by platform or post_id. |
 | `analytics_performance` | — | `platform` (string), `account` (string), `limit` (number) | — | How posts are doing: follower counts, reach per platform, each post with reach and interactions, and a template comparison only when there is enough data to support one. If it says reach is too low to compare, tell the user that instead of guessing which post or design works better. Reads stored data; run analytics_sync first for current numbers. |
 
+### Planning
+
+| Tool | Required | Optional | Platform limit | Description |
+|------|----------|----------|----------------|-------------|
+| `plan_overview` | — | `days` (number), `per_week` (number), `account` (string) | — | Everything needed before planning posts, in one read-only call: what is coming up, what is stuck, free time slots on connected platforms, open ideas, what was said recently, and older posts that could be told again. Start here for "plan my week" or "what should I post". |
+| `idea` | — | `action` (string), `text` (string), `source` (string), `id` (string), `status` (string), `account` (string) | — | The user's list of things worth posting about: what they built, broke, learned or disagree with. Save one whenever they mention something like that, in their own words, even mid-conversation about something else. Planning draws on this list. |
+| `campaign` | `action` (string) | `name` (string), `items` (array), `review` (string), `ids` (array), `days` (number), `account` (string) | — | Plan, review and approve a set of posts together. create/add: save posts as drafts, all or nothing; a post without a time gets a free slot. show: every post in full with its problems, results once published, and a review code. approve: schedule the drafts exactly as shown; needs that review code, and only after the user has seen every post and agreed. hold: turn approved posts back into drafts (the stop button). shift: move unsent posts by whole days, which needs approval again. discard: delete the drafts. list: all campaigns. |
+
 ### Queue
 
 | Tool | Required | Optional | Platform limit | Description |
 |------|----------|----------|----------------|-------------|
 | `queue_add` | `platform` (string), `content` (object) | `scheduled_at` (string), `account` (string), `sponsored` (boolean), `draft` (boolean) | — | Add a post to the content queue, optionally scheduled with scheduled_at (a full ISO 8601 date and time with an explicit offset; past or partial dates are refused). A post that breaks a platform rule or the brand policy is refused unless saved with draft:true, and is checked again when it is sent. Scheduled posts go out only while the Honk scheduler is running; the reply warns if it is not. |
-| `queue_list` | — | `id` (string), `status` (string), `platform` (string) | — | List queued posts, or show one in full with id. "missed" = its time passed while no scheduler was running, held for the user to decide. "unknown" = it was sent but the result was lost, so it may be live. |
-| `queue_update` | `id` (string), `updates` (object) | — | — | Edit a queue item that has not been published. Content fields are merged (null removes one). |
+| `queue_list` | — | `id` (string), `status` (string), `platform` (string), `campaign` (string) | — | List queued posts, or show one in full with id. "missed" = its time passed while no scheduler was running, held for the user to decide. "unknown" = it was sent but the result was lost, so it may be live. |
+| `queue_update` | `id` (string), `updates` (object) | — | — | Edit a queue item that has not been published. Content fields are merged (null removes one). Editing an approved campaign post makes it a draft again. |
 | `queue_remove` | `id` (string) | — | — | Remove a post from the queue. |
 | `queue_dispatch` | `id` (string) | `force` (boolean), `dry_run` (boolean) | — | Publish a queued post now, regardless of its scheduled_at time. An item is sent at most once: published or in-progress items are refused, and an interrupted X thread continues where it stopped. |
 
@@ -378,7 +394,7 @@ _37 tools — generated from `lib/tools.js` + `lib/specs.js`. Do not edit betwee
 claude_desktop_config.json  Drop-in Claude Desktop config
 .env.example              All credential keys + multi-account examples
 
-skills/                   Claude Code SKILL.md files (17 total)
+skills/                   Claude Code SKILL.md files (18 total)
 agent/                    Bring-your-own-agent integration pack (Hermes, OpenClaw, …)
   mcp-config.json
   CONTEXT.md
